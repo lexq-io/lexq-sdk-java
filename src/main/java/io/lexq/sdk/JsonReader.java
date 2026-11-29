@@ -6,15 +6,16 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Reads a response body as JSON (RFC 8259). It creates only {@code LinkedHashMap} with
- * {@code String} keys, {@code ArrayList}, {@code String}, {@code BigDecimal}, {@code Boolean}, and
- * {@code null}, whatever the keys are named. Every number becomes a {@code BigDecimal} with the
- * digits and the scale as written, so {@code 1.50} keeps its scale of 2.
+ * Reads a response body as JSON (RFC 8259). It creates only maps with {@code String} keys, lists,
+ * {@code String}, {@code BigDecimal}, {@code Boolean}, and {@code null}, whatever the keys are named.
+ * A map keeps the order of its keys, and no map or list can be changed. Every number becomes a
+ * {@code BigDecimal} with the digits and the scale as written, so {@code 1.50} keeps its scale of 2.
  *
  * <p>The body must be UTF-8. When an object repeats a key, the last value wins, as in JavaScript's
  * {@code JSON.parse}. The reader keeps its own stack instead of calling itself, so no nesting
@@ -80,7 +81,8 @@ final class JsonReader {
                 if (c == '{') {
                     space();
                     if (take('}')) {
-                        value = new LinkedHashMap<String, Object>();
+                        // Every empty object is the same map, and every empty list below the same list.
+                        value = Collections.emptyMap();
                     } else {
                         Open object = new Open(new LinkedHashMap<>(), null);
                         object.key = key();
@@ -90,7 +92,7 @@ final class JsonReader {
                 } else if (c == '[') {
                     space();
                     if (take(']')) {
-                        value = new ArrayList<>();
+                        value = Collections.emptyList();
                     } else {
                         open.push(new Open(null, new ArrayList<>()));
                         continue;
@@ -121,7 +123,9 @@ final class JsonReader {
                     if (parent.object != null ? !take('}') : !take(']')) {
                         throw error(parent.object != null ? "expected , or }" : "expected , or ]");
                     }
-                    value = parent.object != null ? parent.object : parent.list;
+                    value = parent.object != null
+                            ? Collections.unmodifiableMap(parent.object)
+                            : Collections.unmodifiableList(parent.list);
                     open.pop();
                 }
             }

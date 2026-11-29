@@ -24,10 +24,10 @@ import java.util.regex.Pattern;
  * string is escaped as JavaScript's {@code JSON.stringify} escapes it, so an unpaired surrogate is
  * written as a {@code \}{@code uXXXX} escape instead of turning into {@code ?} in UTF-8.
  *
- * <p>These throw {@link UnsendableValueException}: NaN, an infinity, a map key that is not
- * a string, a collection that is not a {@code List}, a value of any other type, a structure that
- * contains itself, and a value that would nest the body deeper than LexQ allows. The client then
- * refuses the request as {@code invalid_input}.
+ * <p>Writing any of these throws {@link UnsendableValueException}: NaN, an infinity, a map key that
+ * is not a string, a collection that is not a {@code List}, a value of any other type, a structure
+ * that contains itself, and a value that would nest the body deeper than LexQ allows. The client
+ * then refuses the request as {@code invalid_input}.
  */
 final class JsonWriter {
     private JsonWriter() {}

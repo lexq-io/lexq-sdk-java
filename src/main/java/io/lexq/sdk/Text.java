@@ -35,6 +35,38 @@ final class Text {
     }
 
     /**
+     * The text on one line: each run of control characters ({@code Cc}), format characters
+     * ({@code Cf}), unpaired surrogates, and line or paragraph separators ({@code Zl}, {@code Zp})
+     * becomes one space, and every space separator ({@code Zs}) left at either end is removed.
+     */
+    static String spaced(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        boolean inRun = false;
+        for (int i = 0; i < text.length(); ) {
+            int codePoint = text.codePointAt(i);
+            if (unprintable(codePoint)) {
+                if (!inRun) {
+                    out.append(' ');
+                    inRun = true;
+                }
+            } else {
+                out.appendCodePoint(codePoint);
+                inRun = false;
+            }
+            i += Character.charCount(codePoint);
+        }
+        int start = 0;
+        int end = out.length();
+        while (start < end && Character.getType(out.codePointAt(start)) == Character.SPACE_SEPARATOR) {
+            start += Character.charCount(out.codePointAt(start));
+        }
+        while (end > start && Character.getType(out.codePointBefore(end)) == Character.SPACE_SEPARATOR) {
+            end -= Character.charCount(out.codePointBefore(end));
+        }
+        return out.substring(start, end);
+    }
+
+    /**
      * The text cut to at most {@code maxLength} UTF-16 code units, with {@code ...} where it was
      * cut. A cut never splits a surrogate pair, and the {@code ...} is not counted.
      */

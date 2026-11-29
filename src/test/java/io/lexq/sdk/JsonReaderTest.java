@@ -10,7 +10,6 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -33,14 +32,14 @@ class JsonReaderTest {
     @Test
     void readsEveryKindOfValueIntoTheTypesTheClientUses() throws UnreadableJsonException {
         Object read = read(" {\"a\":1.10,\"b\":\"1.10\",\"c\":true,\"d\":false,\"e\":null,\"f\":[1e2,{\"g\":-0}],\"h\":{},\"i\":[]} ");
-        Map<?, ?> object = assertInstanceOf(LinkedHashMap.class, read);
+        Map<?, ?> object = assertInstanceOf(Map.class, read);
         assertEquals(List.of("a", "b", "c", "d", "e", "f", "h", "i"), new ArrayList<>(object.keySet()));
         assertEquals(new BigDecimal("1.10"), object.get("a"));
         assertEquals("1.10", object.get("b"));
         assertEquals(Boolean.TRUE, object.get("c"));
         assertEquals(Boolean.FALSE, object.get("d"));
         assertNull(object.get("e"));
-        List<?> list = assertInstanceOf(ArrayList.class, object.get("f"));
+        List<?> list = assertInstanceOf(List.class, object.get("f"));
         assertEquals(new BigDecimal("1e2"), list.get(0));
         assertEquals(new BigDecimal("0"), ((Map<?, ?>) list.get(1)).get("g"));
         assertEquals(Map.of(), object.get("h"));
@@ -113,9 +112,28 @@ class JsonReaderTest {
         Map<?, ?> object = (Map<?, ?>) read(
                 "{\"@class\":\"java.lang.Runtime\",\"@type\":{\"x\":1},\"__proto__\":{\"polluted\":true},\"constructor\":[]}");
         assertEquals("java.lang.Runtime", object.get("@class"));
-        assertInstanceOf(LinkedHashMap.class, object.get("@type"));
-        assertInstanceOf(LinkedHashMap.class, object.get("__proto__"));
-        assertInstanceOf(ArrayList.class, object.get("constructor"));
+        assertEquals(Map.of("x", new BigDecimal("1")), object.get("@type"));
+        assertEquals(Map.of("polluted", true), object.get("__proto__"));
+        assertEquals(List.of(), object.get("constructor"));
+    }
+
+    @Test
+    void noMapOrListCanBeChanged() throws UnreadableJsonException {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> object = (Map<String, Object>) read("{\"a\":{\"b\":[1]},\"c\":{},\"d\":[]}");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> inner = (Map<String, Object>) object.get("a");
+        @SuppressWarnings("unchecked")
+        List<Object> list = (List<Object>) inner.get("b");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> empty = (Map<String, Object>) object.get("c");
+        @SuppressWarnings("unchecked")
+        List<Object> emptyList = (List<Object>) object.get("d");
+        assertThrows(UnsupportedOperationException.class, () -> object.put("e", 1));
+        assertThrows(UnsupportedOperationException.class, () -> inner.remove("b"));
+        assertThrows(UnsupportedOperationException.class, () -> list.set(0, 2));
+        assertThrows(UnsupportedOperationException.class, () -> empty.put("e", 1));
+        assertThrows(UnsupportedOperationException.class, () -> emptyList.add(1));
     }
 
     @Test

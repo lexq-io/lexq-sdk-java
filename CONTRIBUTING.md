@@ -3,9 +3,8 @@
 These rules cover every change to this repository. What the library must do is in the
 LexQ SDK specification, copied into [spec/SPEC.md](spec/SPEC.md), and how it does that
 in Java is in [CONTRACT.md](CONTRACT.md). So far the repository holds the build,
-`Contract.java` generated from `spec/values.json`, the code that writes request bodies and
-reads responses as JSON, and the CI checks. The code that calls LexQ, its contract tests,
-and the release workflow come in later changes.
+`Contract.java` generated from `spec/values.json`, the client and its contract tests, and
+the CI checks. The release workflow comes in a later change.
 
 - No test calls LexQ, and a test that needs a server uses a fake one. A change to how a
   call is sent or read also gets one real call against a live tenant before it lands.

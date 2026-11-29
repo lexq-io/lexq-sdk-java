@@ -103,7 +103,7 @@ final class Jdk19ToString {
     /**
      * Of the two multiples of 10^{@code power} next to the value, and {@code best} unless it is
      * null, the one inside the bounds that is closest to the value. Of two equally close, it takes
-     * the one whose significand is even.
+     * the one whose {@code s} is even.
      */
     private static BigDecimal closest(BigDecimal value, Bounds bounds, int power, BigDecimal best) {
         BigDecimal scaled = value.scaleByPowerOfTen(-power);

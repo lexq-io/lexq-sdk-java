@@ -17,7 +17,12 @@ public enum Reason {
      * call's deadline, and no retry followed.
      */
     TIMEOUT,
-    /** The last attempt could not connect, or the connection broke. */
+    /**
+     * The last attempt could not connect, the connection broke, or the JDK's HTTP client rejected the
+     * reply. The message names the class of the exception that ended the attempt, such as
+     * {@code java.net.ConnectException}, and the error has no cause: that exception's message can
+     * quote a reply that is not valid HTTP.
+     */
     CONNECTION,
     /**
      * An answer came back that is not a decision. {@link LexqException#status()} holds its HTTP

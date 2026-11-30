@@ -131,12 +131,14 @@ does not cancel the call. A canceled call does not report its idempotency key, s
 your own with `ExecuteRequest.Builder.idempotencyKey` when you may cancel a call but still
 want its decision.
 
-A call counts toward the circuit breaker when its deadline runs out, or its last attempt
-times out, cannot connect, loses its connection, or gets a 5xx that does not carry
-`P-003`. `P-003` means an action of one of your rules failed, not that LexQ is down. After
-5 counted calls in a row, calls go straight to the fallback for 10 seconds, and then one
-trial call goes through while the others still get the fallback. If the trial counts, the
-breaker opens again; otherwise it closes.
+A call that makes an attempt counts toward the circuit breaker when its deadline runs out,
+or its last attempt times out, cannot connect, loses its connection, gets a reply the
+JDK's HTTP client rejects, or gets a 5xx that does not carry `P-003`. `P-003` means an
+action of one of your rules failed, not that LexQ is down. After 5 counted calls in a
+row, calls go straight to the fallback for 10 seconds, and then one trial call goes
+through while the others still get the fallback. If the trial counts, the breaker opens
+again. If the trial ends with an answer that does not count, the breaker closes. If the
+trial makes no attempt or is canceled, the next call is the trial.
 
 The fallback receives a `LexqException`. `reason()` says why the call ended without
 LexQ's decision, and `status()` and `errorCode()` hold the HTTP status and `errorCode` of

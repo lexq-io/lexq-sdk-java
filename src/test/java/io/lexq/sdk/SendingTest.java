@@ -14,14 +14,24 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.math.BigDecimal;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /** Sending a request, in spec/SPEC.md. */
@@ -194,6 +204,55 @@ class SendingTest {
                     assertFalse(String.valueOf(thrown).contains("150000"), String.valueOf(thrown));
                 }
             }
+        }
+    }
+
+    @Test
+    void anErrorNeverCarriesARawReply() throws Exception {
+        String marker = "reply-marker-5d1c";
+        List<LexqException> errors = new ArrayList<>();
+        // What comes back is not HTTP, so the call ends with CONNECTION. The JDK's HTTP client quotes
+        // a status line that is not HTTP in the message of the exception it throws.
+        try (ServerSocket notHttp = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
+            Thread replying = new Thread(() -> replyOnce(notHttp, "NOT HTTP " + marker + "\r\n\r\n"));
+            replying.setDaemon(true);
+            replying.start();
+            LexqClient client = LexqClient.builder(API_KEY).baseUrl("http://127.0.0.1:" + notHttp.getLocalPort())
+                    .retries(false).build();
+            errors.add(errorOf(client.execute("group-1", Map.of(), FALLBACK)));
+        }
+        // What comes back is HTTP but not JSON, so the call ends with RESPONSE.
+        try (FakeLexq lexq = FakeLexq.start(FakeLexq.text(502, "<html>" + marker + "</html>"))) {
+            errors.add(errorOf(lexq.client().retries(false).build().execute("group-1", Map.of(), FALLBACK)));
+        }
+        assertEquals(Reason.CONNECTION, errors.get(0).reason());
+        assertEquals(Reason.RESPONSE, errors.get(1).reason());
+        for (LexqException error : errors) {
+            // What a logger writes for the error: its stack trace, with every cause.
+            StringWriter logged = new StringWriter();
+            error.printStackTrace(new PrintWriter(logged));
+            assertFalse(logged.toString().contains(marker), logged.toString());
+        }
+    }
+
+    /** Reads one request and answers it with {@code reply}, which need not be HTTP. */
+    private static void replyOnce(ServerSocket server, String reply) {
+        try (Socket socket = server.accept()) {
+            socket.setSoTimeout(5000);
+            InputStream in = socket.getInputStream();
+            StringBuilder head = new StringBuilder();
+            int read;
+            while (head.indexOf("\r\n\r\n") < 0 && (read = in.read()) >= 0) {
+                head.append((char) read);
+            }
+            Matcher length = Pattern.compile("(?i)\r\ncontent-length: *(\\d+)").matcher(head);
+            in.readNBytes(length.find() ? Integer.parseInt(length.group(1)) : 0);
+            socket.getOutputStream().write(reply.getBytes(StandardCharsets.US_ASCII));
+            socket.shutdownOutput();
+            // Waits for the client to close its end, so the reply is read before the connection ends.
+            in.readAllBytes();
+        } catch (IOException e) {
+            // The client closed the connection, or did not within the timeout.
         }
     }
 

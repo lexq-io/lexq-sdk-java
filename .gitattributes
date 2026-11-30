@@ -3,3 +3,6 @@
 
 * text=auto eol=lf
 *.cmd text eol=crlf
+# mvnw.cmd stays byte for byte the file the Maven Wrapper ships, with CRLF line endings, so
+# an update that rewrites it changes only the lines that differ.
+mvnw.cmd -text

@@ -106,6 +106,53 @@ class SendingTest {
     }
 
     @Test
+    void anUnpairedSurrogateInAPropertyNameGoesOutAsAnEscapeAtEveryLevel() throws Exception {
+        String high = String.valueOf((char) 0xd800);
+        String low = String.valueOf((char) 0xdc00);
+        try (FakeLexq lexq = FakeLexq.start(error(400, "C-005"))) {
+            Map<String, Object> facts = new LinkedHashMap<>();
+            facts.put(high + "t", 0);
+            facts.put("outer", Map.of("k" + high, 1));
+            facts.put("list", List.of(Map.of(low + "k", 2)));
+            Map<String, Object> contexts = new LinkedHashMap<>();
+            contexts.put(low + "c", "v");
+            contexts.put("n", Map.of("x" + high, true));
+            // LexQ refuses such a property name, and the client sends it anyway.
+            LexqException refused = errorOf(lexq.client().build().execute("group-1",
+                    ExecuteRequest.builder(facts).contexts(contexts).build(), FALLBACK));
+            assertEquals("{\"facts\":{\"\\ud800t\":0,\"outer\":{\"k\\ud800\":1},\"list\":[{\"\\udc00k\":2}]},"
+                    + "\"contexts\":{\"\\udc00c\":\"v\",\"n\":{\"x\\ud800\":true}}}", lexq.received.get(0).text());
+            assertEquals(Reason.RESPONSE, refused.reason());
+            assertEquals("C-005", refused.errorCode().orElseThrow());
+        }
+    }
+
+    @Test
+    void anUnpairedSurrogateInAValueGoesOutAsAnEscapeAndComesBackAsItWasSent() throws Exception {
+        String high = String.valueOf((char) 0xd800);
+        String low = String.valueOf((char) 0xdc00);
+        // LexQ writes the escapes in upper case.
+        String data = "{\"traceId\":\"trace-1\"," + FakeLexq.CALL_FIELDS
+                + ",\"inputFacts\":{\"outer\":{\"v\":\"a\\uD800b\"},\"list\":[\"\\uDC00\"]},"
+                + "\"inputContexts\":{\"c\":\"\\uD800\",\"n\":{\"v\":\"x\\uDC00\"}},"
+                + "\"mutatedFacts\":{},\"generatedVariables\":{},\"executionTraces\":[],\"decisionTraces\":[]}";
+        try (FakeLexq lexq = FakeLexq.start(decision(data))) {
+            Map<String, Object> facts = new LinkedHashMap<>();
+            facts.put("outer", Map.of("v", "a" + high + "b"));
+            facts.put("list", List.of(low));
+            Map<String, Object> contexts = new LinkedHashMap<>();
+            contexts.put("c", high);
+            contexts.put("n", Map.of("v", "x" + low));
+            DecisionResult<String> decision = decisionOf(lexq.client().build().execute("group-1",
+                    ExecuteRequest.builder(facts).contexts(contexts).build(), FALLBACK));
+            assertEquals("{\"facts\":{\"outer\":{\"v\":\"a\\ud800b\"},\"list\":[\"\\udc00\"]},"
+                    + "\"contexts\":{\"c\":\"\\ud800\",\"n\":{\"v\":\"x\\udc00\"}}}", lexq.received.get(0).text());
+            assertEquals(facts, decision.inputFacts());
+            assertEquals(contexts, decision.inputContexts());
+        }
+    }
+
+    @Test
     void trafficKeyStaysWhereTheCallerPutIt() throws Exception {
         try (FakeLexq lexq = FakeLexq.start(decision())) {
             LexqClient client = lexq.client().build();

@@ -95,8 +95,11 @@ class JsonReaderTest {
         assertEquals("q\"b\\s/\b\f\n\r\tA", read("\"q\\\"b\\\\s\\/\\b\\f\\n\\r\\t\\u0041\""));
         assertEquals("\uD83D\uDE00", read("\"\\ud83d\\uDE00\""));
         assertEquals("\uD83D\uDE00 €", read("\"\uD83D\uDE00 €\""));
-        // An escaped unpaired surrogate is valid JSON, and the string keeps it.
+        // An escaped unpaired surrogate is valid JSON, and the string keeps it. LexQ writes the
+        // escape in upper case.
         assertEquals(String.valueOf((char) 0xd800), read("\"\\ud800\""));
+        assertEquals(String.valueOf((char) 0xd800), read("\"\\uD800\""));
+        assertEquals(String.valueOf((char) 0xdc00), read("\"\\uDC00\""));
         assertEquals(String.valueOf((char) 0x7f), read("\"" + (char) 0x7f + "\""));
     }
 

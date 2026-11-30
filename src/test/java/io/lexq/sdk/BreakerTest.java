@@ -9,6 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -190,6 +193,37 @@ class BreakerTest {
             now.addAndGet(1);
             assertEquals(Reason.RESPONSE, reasonOf(client));
         }
+    }
+
+    @Test
+    void aCallWhoseDeadlineRunsOutBeforeItsFirstAttemptLeavesTheCountAndTheTrialToTheNextCall() throws Exception {
+        HttpClient http = HttpClient.newHttpClient();
+        Breaker breaker = new Breaker(1, 1, now::get);
+        LexqException early = endedBeforeItsFirstAttempt(http, breaker, breaker.admit());
+        assertEquals(Reason.DEADLINE, early.reason());
+        assertEquals(List.of(), early.attempts());
+        // With a threshold of 1, a counted call would have opened the breaker.
+        assertEquals(Breaker.Permit.CLOSED, breaker.admit());
+        breaker.record(Breaker.Permit.CLOSED, true);
+        now.addAndGet(1);
+        Breaker.Permit trial = breaker.admit();
+        assertEquals(Breaker.Permit.TRIAL, trial);
+        endedBeforeItsFirstAttempt(http, breaker, trial);
+        // The breaker did not open again, so the next call is the trial.
+        assertEquals(Breaker.Permit.TRIAL, breaker.admit());
+    }
+
+    /**
+     * Runs a call that has no time for its first attempt. A 1 ns deadline through the client does
+     * not always do that: when the clock has not moved since the call began, the first attempt still
+     * gets that nanosecond.
+     */
+    private static LexqException endedBeforeItsFirstAttempt(HttpClient http, Breaker breaker, Breaker.Permit permit)
+            throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:1/")).build();
+        Call call = new Call(http, request, "key-1", Duration.ZERO, 0, 1, true, breaker, permit);
+        call.start();
+        return (LexqException) call.ending.get(5, TimeUnit.SECONDS);
     }
 
     @Test

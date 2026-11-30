@@ -16,7 +16,10 @@ public final class Attempt implements Serializable {
          * was left of the call's deadline.
          */
         TIMEOUT,
-        /** The attempt could not connect, or the connection broke. */
+        /**
+         * The attempt could not connect, the connection broke, or the JDK's HTTP client rejected the
+         * reply.
+         */
         CONNECTION,
         /** An answer came back that is not a decision. */
         RESPONSE

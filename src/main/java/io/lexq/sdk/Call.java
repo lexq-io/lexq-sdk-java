@@ -220,7 +220,13 @@ final class Call {
         }
         stopCurrent = null;
         if (breaker != null) {
-            breaker.record(permit, counts(outcome));
+            if (outcome instanceof LexqException error && error.attempts().isEmpty()) {
+                // The deadline ran out before the first attempt. A call that made no attempt leaves
+                // the count as it was, and the trial to the next call.
+                breaker.release(permit);
+            } else {
+                breaker.record(permit, counts(outcome));
+            }
         }
         ending.complete(outcome);
     }
@@ -245,9 +251,10 @@ final class Call {
     }
 
     /**
-     * A call adds one to the breaker when its deadline ran out, or its last attempt timed out, could
-     * not connect, lost its connection, or got a 5xx. A 5xx that carries {@code P-003} does not: LexQ
-     * answered, and one rule's action failed.
+     * A call that made an attempt adds one to the breaker when its deadline ran out, or its last
+     * attempt timed out, could not connect, lost its connection, got a reply the JDK's HTTP client
+     * rejected, or got a 5xx. A 5xx that carries {@code P-003} does not: LexQ answered, and one
+     * rule's action failed.
      */
     private static boolean counts(Object outcome) {
         if (!(outcome instanceof LexqException error)) {
@@ -270,8 +277,11 @@ final class Call {
                     Reason.TIMEOUT, null, null, attempts, idempotencyKey, null);
         }
         if (outcome instanceof Unreached unreached) {
+            // The exception that ended the attempt is not kept as the cause. When the reply is not
+            // valid HTTP, that exception's message can quote it, and a LexqException never carries
+            // a raw reply.
             return new LexqException("Could not reach LexQ: " + unreached.cause().getClass().getName(),
-                    Reason.CONNECTION, null, null, attempts, idempotencyKey, unreached.cause());
+                    Reason.CONNECTION, null, null, attempts, idempotencyKey, null);
         }
         Answered answer = (Answered) outcome;
         return new LexqException(answer.message(), Reason.RESPONSE, answer.status(), answer.errorCode(), attempts,

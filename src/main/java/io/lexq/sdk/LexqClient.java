@@ -454,12 +454,13 @@ public final class LexqClient {
         /**
          * Turns retries on or off for every call. A call can set its own. Defaults to on.
          *
-         * <p>A call makes at most 4 attempts. After an attempt that timed out, could not connect, or
-         * lost its connection, or that got {@code 502}, {@code 503}, or {@code 504}, it waits a random
-         * time from 50 to 100 ms, then 100 to 200 ms, then 200 to 400 ms. After {@code 429}, it waits
-         * as long as {@code Retry-After} asks, or 1 to 1.5 seconds without one, and after
-         * {@code I-002}, 1 to 1.5 seconds. It never retries {@code I-001}, {@code B-008},
-         * {@code P-003}, or any other answer, nor when the wait would pass the deadline.
+         * <p>A call makes at most 4 attempts. After an attempt that timed out, could not connect, lost
+         * its connection, got a reply the JDK's HTTP client rejected, or got {@code 502},
+         * {@code 503}, or {@code 504}, it waits a random time from 50 to 100 ms, then 100 to 200 ms,
+         * then 200 to 400 ms. After {@code 429}, it waits as long as {@code Retry-After} asks, or 1 to
+         * 1.5 seconds without one, and after {@code I-002}, 1 to 1.5 seconds. It never retries
+         * {@code I-001}, {@code B-008}, {@code P-003}, or any other answer, nor when the wait would
+         * pass the deadline.
          *
          * <p>Every attempt sends the same {@code Idempotency-Key} and the same bytes, so when an
          * earlier attempt succeeded, LexQ returns that decision instead of running it again. In an
@@ -476,13 +477,15 @@ public final class LexqClient {
         /**
          * Turns the circuit breaker on or off. Defaults to on.
          *
-         * <p>A call counts toward the breaker when its deadline runs out, or its last attempt times
-         * out, cannot connect, loses its connection, or gets a 5xx that does not carry {@code P-003}.
-         * Any other call that gets an answer resets the count. {@code P-003} means an action of a
-         * matched rule failed, not that LexQ is down. After 5 counted calls in a row, calls go
-         * straight to the fallback for 10 seconds, and then one trial call goes through while the
-         * others still get the fallback. If the trial counts, the breaker opens again; otherwise it
-         * closes. {@link #breakerThreshold(int)} sets how many counted calls in a row open the
+         * <p>A call that makes an attempt counts toward the breaker when its deadline runs out, or its
+         * last attempt times out, cannot connect, loses its connection, gets a reply the JDK's HTTP
+         * client rejects, or gets a 5xx that does not carry {@code P-003}. Any other call that gets
+         * an answer resets the count. {@code P-003} means an action of a matched rule failed, not that
+         * LexQ is down. After 5 counted calls in a row, calls go straight to the fallback for 10
+         * seconds, and then one trial call goes through while the others still get the fallback. If
+         * the trial counts, the breaker opens again. If the trial ends with an answer that does not
+         * count, the breaker closes. If the trial makes no attempt or is canceled, the next call is
+         * the trial. {@link #breakerThreshold(int)} sets how many counted calls in a row open the
          * breaker, and {@link #breakerCooldown(Duration)} sets how long it stays open.
          */
         public Builder breaker(boolean breaker) {

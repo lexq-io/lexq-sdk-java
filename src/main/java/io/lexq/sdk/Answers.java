@@ -19,7 +19,7 @@ final class Answers {
     /** No whole answer within the time the attempt had. */
     record TimedOut() implements Outcome {}
 
-    /** The attempt could not connect, or the connection broke. */
+    /** The attempt could not connect, the connection broke, or the JDK's HTTP client rejected the reply. */
     record Unreached(Throwable cause) implements Outcome {}
 
     /**

@@ -63,7 +63,10 @@ final class Breaker {
         }
     }
 
-    /** Frees the trial of a call that ended without an outcome, such as a canceled call. */
+    /**
+     * Frees the permit of a call that made no attempt, was canceled, or failed on a defect in the
+     * client, without changing the count. A trial it held goes to the next call.
+     */
     synchronized void release(Permit permit) {
         if (permit == Permit.TRIAL) {
             trialRunning = false;

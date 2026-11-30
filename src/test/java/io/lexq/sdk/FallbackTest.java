@@ -14,10 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.StringWriter;
 import java.math.BigDecimal;
-import java.net.URI;
-import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -32,10 +29,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 
 /** Safeguard 4 and Errors in spec/SPEC.md: every call requires a fallback and uses it on every failure. */
@@ -45,18 +38,7 @@ class FallbackTest {
     private static boolean compiles(String body) throws Exception {
         String source = "import io.lexq.sdk.*;\nimport java.util.Map;\nclass Caller {\n"
                 + "    void call(LexqClient lexq) {\n        " + body + "\n    }\n}\n";
-        JavaFileObject file = new SimpleJavaFileObject(URI.create("string:///Caller.java"), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                return source;
-            }
-        };
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        String classes = Path.of(LexqClient.class.getProtectionDomain().getCodeSource().getLocation().toURI())
-                .toString();
-        Path output = java.nio.file.Files.createTempDirectory("caller");
-        return compiler.getTask(new StringWriter(), null, null,
-                List.of("-classpath", classes, "-d", output.toString(), "-proc:none"), null, List.of(file)).call();
+        return TestCompiler.errors("Caller", source).isEmpty();
     }
 
     @Test

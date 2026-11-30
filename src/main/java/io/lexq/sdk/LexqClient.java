@@ -39,7 +39,7 @@ import java.util.function.LongSupplier;
  *
  * <p>Run the client on a server. It refuses to start on Android, where the API key would reach every
  * user who installs the app. Keep it out of a desktop app, or any other app that runs on its users'
- * own machines, for the same reason: the client starts there, because it cannot tell such an app from
+ * own machines, for the same reason. The client starts there, because it cannot tell such an app from
  * a server.
  */
 public final class LexqClient {

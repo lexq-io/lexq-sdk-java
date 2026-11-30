@@ -10,8 +10,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The documentation of the public classes states the values of Defaults and of LexQ's constants, so
- * a test fails when the generated Contract.java moves away from what the documentation says.
+ * The documentation of the public classes and the README state the values of Defaults and of LexQ's
+ * constants, so a test fails when the generated Contract.java moves away from what they say.
  */
 class DocumentedDefaultsTest {
 
@@ -64,5 +64,18 @@ class DocumentedDefaultsTest {
         states("LexqException", List.of(
                 "1 to " + Contract.MAX_ERROR_CODE_LENGTH + " ASCII letters, digits, hyphens, or underscores",
                 "within " + Contract.REPLAY_RETENTION_HOURS + " hours"));
+    }
+
+    @Test
+    void theReadmeStatesTheDefaults() throws IOException {
+        String readme = Files.readString(Path.of("README.md")).replaceAll("\\s+", " ");
+        for (String phrase : List.of(
+                "By default a call has a " + seconds(Contract.DEADLINE_MS) + "-second deadline and "
+                        + seconds(Contract.ATTEMPT_TIMEOUT_MS) + " seconds per attempt.",
+                "After " + Contract.BREAKER_THRESHOLD + " counted calls in a row, calls go straight to the fallback for "
+                        + seconds(Contract.BREAKER_COOLDOWN_MS) + " seconds",
+                "within " + Contract.REPLAY_RETENTION_HOURS + " hours")) {
+            assertTrue(readme.contains(phrase), "README.md does not say: " + phrase);
+        }
     }
 }

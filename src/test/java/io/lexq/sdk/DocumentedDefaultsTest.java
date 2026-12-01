@@ -72,8 +72,8 @@ class DocumentedDefaultsTest {
         for (String phrase : List.of(
                 "By default a call has a " + seconds(Contract.DEADLINE_MS) + "-second deadline and "
                         + seconds(Contract.ATTEMPT_TIMEOUT_MS) + " seconds per attempt.",
-                "After " + Contract.BREAKER_THRESHOLD + " counted calls in a row, calls go straight to the fallback for "
-                        + seconds(Contract.BREAKER_COOLDOWN_MS) + " seconds",
+                "By default, after " + Contract.BREAKER_THRESHOLD + " counted calls in a row, calls go straight to the"
+                        + " fallback for " + seconds(Contract.BREAKER_COOLDOWN_MS) + " seconds",
                 "within " + Contract.REPLAY_RETENTION_HOURS + " hours")) {
             assertTrue(readme.contains(phrase), "README.md does not say: " + phrase);
         }

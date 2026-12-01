@@ -1,6 +1,8 @@
 package io.lexq.sdk;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,11 +12,30 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
-/** The Java code in README.md compiles against the client's classes. */
+/** The Java code in README.md compiles against the client's classes, and its install snippets name this version. */
 class ReadmeTest {
 
     private static final Pattern JAVA_BLOCK =
             Pattern.compile("^```java\\R(.*?)^```", Pattern.DOTALL | Pattern.MULTILINE);
+    private static final Pattern MAVEN_VERSION =
+            Pattern.compile("<artifactId>lexq-sdk</artifactId>\\s*<version>([^<]+)</version>");
+    private static final Pattern GRADLE_COORDINATES = Pattern.compile("\"io\\.lexq:lexq-sdk:([^\"]+)\"");
+
+    @Test
+    void theInstallSnippetsNameTheVersionInPomXml() throws Exception {
+        String version = only(MAVEN_VERSION, Files.readString(Path.of("pom.xml")), "pom.xml");
+        String readme = Files.readString(Path.of("README.md"));
+        assertEquals(version, only(MAVEN_VERSION, readme, "README.md's Maven snippet"));
+        assertEquals(version, only(GRADLE_COORDINATES, readme, "README.md's Gradle snippet"));
+    }
+
+    private static String only(Pattern pattern, String text, String where) {
+        Matcher matcher = pattern.matcher(text);
+        assertTrue(matcher.find(), where + " names no version");
+        String version = matcher.group(1);
+        assertFalse(matcher.find(), where + " names a version more than once");
+        return version;
+    }
 
     @Test
     void theExampleInTheReadmeCompiles() throws Exception {

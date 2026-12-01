@@ -151,8 +151,9 @@ class ReadingTest {
             server.awaitClose();
         };
         try (FakeLexq lexq = FakeLexq.start(declared)) {
+            LexqClient client = lexq.client().retries(false).build();
             long started = System.nanoTime();
-            LexqException error = errorOf(lexq.client().retries(false).build().execute("group-1",
+            LexqException error = errorOf(client.execute("group-1",
                     ExecuteRequest.builder(Map.of()).deadline(Duration.ofSeconds(5)).build(), FALLBACK));
             long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
             assertEquals(Reason.RESPONSE, error.reason());

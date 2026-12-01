@@ -466,8 +466,8 @@ public final class LexqClient {
          * earlier attempt succeeded, LexQ returns that decision instead of running it again. In an
          * organization that uses <a href="https://docs.lexq.io/glossary#billing-and-infrastructure">Fail-open</a>,
          * LexQ keeps running calls when an outage stops it from checking whether another request holds
-         * the key. A retry that arrives then, while an earlier attempt is still running, runs the
-         * decision again and is billed again.
+         * the key. A retry that arrives then, while an earlier attempt still holds the key, runs
+         * the decision again and is billed as a new call.
          */
         public Builder retries(boolean retries) {
             this.retries = retries;

@@ -71,8 +71,8 @@ public final class GenerateContract {
                             + " with <I-003>."),
             new Constant("REPLAY_RETENTION_HOURS",
                     "How long a successful decision stays available to a repeat with the same"
-                            + " {@code Idempotency-Key}, in hours. A later repeat is handled as a new call and is"
-                            + " billed if it runs."));
+                            + " {@code Idempotency-Key}, in hours. A later repeat is handled and billed as a new"
+                            + " call."));
 
     /** A code in a CONSTANTS description, written in angle brackets. */
     private static final Pattern CODE_IN_DOC = Pattern.compile("<([A-Z]{1,4}-\\d{3})>");

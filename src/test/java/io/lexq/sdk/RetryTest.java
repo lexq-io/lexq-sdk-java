@@ -153,8 +153,9 @@ class RetryTest {
     @Test
     void a429IsNotRetriedWhenRetryAfterAsksForMoreTimeThanTheDeadlineHasLeft() throws Exception {
         try (FakeLexq lexq = FakeLexq.start(error(429, "C-007", Map.of("Retry-After", "30")), decision())) {
+            LexqClient client = lexq.client().build();
             long started = System.nanoTime();
-            LexqException error = errorOf(lexq.client().build().execute("group-1",
+            LexqException error = errorOf(client.execute("group-1",
                     ExecuteRequest.builder(Map.of()).deadline(Duration.ofSeconds(2)).build(), FALLBACK));
             long elapsedMillis = (System.nanoTime() - started) / 1_000_000;
             assertEquals(OptionalInt.of(429), error.status());

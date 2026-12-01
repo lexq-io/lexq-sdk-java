@@ -2,9 +2,7 @@
 
 These rules cover every change to this repository. What the library must do is in the
 LexQ SDK specification, copied into [spec/SPEC.md](spec/SPEC.md), and how it does that
-in Java is in [CONTRACT.md](CONTRACT.md). So far the repository holds the build,
-`Contract.java` generated from `spec/values.json`, the client and its contract tests, and
-the CI checks. The release workflow comes in a later change.
+in Java is in [CONTRACT.md](CONTRACT.md).
 
 - No test calls LexQ, and a test that needs a server uses a fake one. A change to how a
   call is sent or read also gets one real call against a live tenant before it lands.
@@ -36,12 +34,14 @@ the CI checks. The release workflow comes in a later change.
   a single version, so the version their application already uses can replace the one
   this library was tested with.
 - Errors and logging follow [Errors](spec/SPEC.md#errors) in the specification.
-- Publish only from a tag. Raise `version` in `pom.xml` inside the pull request, where
-  a reviewer sees it beside the change that justifies it. After the merge, push the
-  matching `v<version>` tag. CI signs that version and uploads it to Maven Central, and
-  it goes public only when a maintainer publishes it there. Never upload a build by
-  hand. Maven Central never changes or removes a published version, so a mistake is
-  fixed only by releasing another one.
+- Release only from a tag. Raise `version` in `pom.xml` and in the README's install
+  snippets inside the pull request, where a reviewer sees it beside the change that
+  justifies it. A test fails when either snippet names a different version. After the
+  merge, push the matching `v<version>` tag. The release workflow waits for a maintainer
+  to approve the run, then signs that version and uploads it to Maven Central, where it
+  goes public only when a maintainer publishes it. Never upload a build by hand. Maven
+  Central never changes or removes a published version, so a mistake is fixed only by
+  releasing another one.
 - Pick the version number by what breaks. A change is breaking when a call that used
   to work now fails or does something else. That includes removing or renaming an
   option, changing its type, making an optional argument required, narrowing the

@@ -1,5 +1,6 @@
-# Actions are pinned to commit SHAs, and Maven plugins and libraries to exact versions in
-# pom.xml, so none of them changes on its own. Dependabot proposes new versions as pull
+# Actions are pinned to commit SHAs, Maven itself to the version and SHA-256 in
+# .mvn/wrapper/maven-wrapper.properties, and Maven plugins and libraries to exact versions
+# in pom.xml, so none of them changes on its own. Dependabot proposes new versions as pull
 # requests.
 version: 2
 updates:

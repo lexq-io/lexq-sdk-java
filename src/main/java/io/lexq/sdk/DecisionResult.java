@@ -13,7 +13,7 @@ import java.util.Map;
  * only in {@code inputFacts}. {@link #generatedVariables()} holds the keys the request did not send,
  * such as a {@code SET_FACT} target. A {@code MUTATE_FACT} that changes {@code paymentAmount} also
  * adds {@code paymentAmount__delta} there: the net change from the value the request sent, not the new
- * value. To send a decision's facts to another call, take each value from {@code mutatedFacts} or
+ * value. To send a decision's facts in a later call, take each value from {@code mutatedFacts} or
  * {@code generatedVariables} when it is there and from {@code inputFacts} otherwise, and leave out the
  * keys that end in {@code __delta}: LexQ answers {@code 400} ({@code P-068}) when such a key is
  * directly under {@code facts}.

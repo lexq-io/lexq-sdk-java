@@ -1,0 +1,55 @@
+name: Release
+
+# A maintainer pushes the v<version> tag after merging the pull request that raises the
+# version (CONTRIBUTING.md). The maven-central environment admits only tags that start with
+# v, and its reviewer approves each run before the job can read the Central token and the
+# signing key.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# One release at a time. A second tag waits instead of canceling the first.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Sign and upload to Maven Central
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    environment: maven-central
+    steps:
+      # No token left on disk: nothing in this job pushes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The settings.xml this writes reads the Central token from the two environment
+      # variables named here, which only the upload step sets.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          server-id: central
+          server-username: CENTRAL_TOKEN_USERNAME
+          server-password: CENTRAL_TOKEN_PASSWORD
+
+      # The tests run without the secrets.
+      - name: Test
+        run: ./mvnw -B -ntp verify
+
+      # A tag uploads only the version that pom.xml names.
+      - name: Check that the tag names the version in pom.xml
+        run: test "$GITHUB_REF_NAME" = "v$(./mvnw -B -ntp -q help:evaluate -Dexpression=project.version -DforceStdout)"
+
+      - name: Sign and upload
+        run: ./mvnw -B -ntp -Prelease -DskipTests deploy
+        env:
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          MAVEN_GPG_KEY: ${{ secrets.MAVEN_GPG_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}

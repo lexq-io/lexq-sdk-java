@@ -19,7 +19,9 @@ import org.junit.jupiter.api.Test;
 /** Safeguard 1 in spec/SPEC.md: every call has a deadline. */
 class DeadlineTest {
 
-    // Timers fire late on a busy CI runner, so upper bounds leave room.
+    // Timers fire late on a busy CI runner, so upper bounds leave room. A test that times a call
+    // builds the client before it starts the clock: the deadline covers the call, not building the
+    // client.
     private static final long SLACK_MILLIS = 500;
 
     private static long millisSince(long started) {
@@ -29,8 +31,9 @@ class DeadlineTest {
     @Test
     void withoutADeadlineACallToAServerThatNeverAnswersEndsAtTheDefaultDeadline() throws Exception {
         try (FakeLexq lexq = FakeLexq.start(hang())) {
+            LexqClient client = lexq.client().build();
             long started = System.nanoTime();
-            LexqException error = errorOf(lexq.client().build().execute("group-1", Map.of(), FALLBACK));
+            LexqException error = errorOf(client.execute("group-1", Map.of(), FALLBACK));
             long elapsed = millisSince(started);
             assertEquals(Reason.DEADLINE, error.reason());
             assertEquals("LexQ did not answer within the " + Contract.DEADLINE_MS + " ms deadline", error.getMessage());
@@ -85,8 +88,9 @@ class DeadlineTest {
     @Test
     void theDeadlineCoversEveryAttemptAndEveryWaitBetweenThem() throws Exception {
         try (FakeLexq lexq = FakeLexq.start(FakeLexq.text(503, "<html>Service Unavailable</html>"))) {
+            LexqClient client = lexq.client().breaker(false).build();
             long started = System.nanoTime();
-            LexqException error = errorOf(lexq.client().breaker(false).build().execute("group-1",
+            LexqException error = errorOf(client.execute("group-1",
                     ExecuteRequest.builder(Map.of()).deadline(Duration.ofMillis(400)).build(), FALLBACK));
             long elapsed = millisSince(started);
             assertTrue(error.attempts().size() >= 2, error.attempts().size() + " attempts");
@@ -134,8 +138,9 @@ class DeadlineTest {
     void anAttemptsTimeoutCoversTheWholeBodyUpToItsLastByte() throws Exception {
         // The headers arrive at once, and then a byte of body every 50 ms, forever.
         try (FakeLexq lexq = FakeLexq.start(FakeLexq.trickle(50))) {
+            LexqClient client = lexq.client().retries(false).build();
             long started = System.nanoTime();
-            LexqException error = errorOf(lexq.client().retries(false).build().execute("group-1",
+            LexqException error = errorOf(client.execute("group-1",
                     ExecuteRequest.builder(Map.of()).deadline(Duration.ofMillis(500)).build(), FALLBACK));
             long elapsed = millisSince(started);
             assertEquals(Reason.DEADLINE, error.reason());

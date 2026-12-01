@@ -1,14 +1,8 @@
 # LexQ Java SDK
 
-The Java client for the [LexQ](https://lexq.io) execution API, to be published on Maven
-Central as `io.lexq:lexq-sdk`. It needs Java 17 or later. It will work from Kotlin and
-Scala as well.
-
-**In development. There is nothing to install yet.** Until the first release, the
-[Java example](https://github.com/lexq-io/lexq-examples/tree/main/java) in lexq-examples
-shows how to call the API, and
-[When LexQ Is Slow or Unavailable](https://docs.lexq.io/api/execution#when-lexq-is-slow-or-unavailable)
-covers what to do when a call fails.
+The Java client for the [LexQ](https://lexq.io) execution API, published on Maven Central
+as `io.lexq:lexq-sdk`. It needs Java 17 or later, and it works from Kotlin and Scala as
+well.
 
 Your backend sends facts, such as an order's amount, and LexQ evaluates your rules and
 returns the decision. This library makes that call, with four safeguards:
@@ -19,15 +13,36 @@ returns the decision. This library makes that call, with four safeguards:
   returns that result instead of running the decision again. In an organization that
   uses [Fail-open](https://docs.lexq.io/glossary#billing-and-infrastructure), LexQ keeps
   running calls when an outage stops it from checking whether another request holds the
-  key. A retry that arrives then, while an earlier attempt is still running or after
-  that attempt failed, runs the decision again and is billed again.
+  key. A retry that arrives then, while an earlier attempt still holds the key, runs the
+  decision again and is billed as a new call.
 - A circuit breaker stops calling LexQ for a while when calls keep failing.
-- Every call requires a fallback: the decision your service uses when the call fails.
+- Every call requires a fallback, which returns the value your service uses when the call
+  fails.
 
 [spec/SPEC.md](spec/SPEC.md) spells out each safeguard and how the library reads
 LexQ's responses. It is an unchanged copy of one version of the LexQ SDK specification.
 [CONTRACT.md](CONTRACT.md) says which version that is, where the library does not yet do
 what that version says, and how the specification maps onto Java.
+
+## Install
+
+With Maven:
+
+```xml
+<dependency>
+  <groupId>io.lexq</groupId>
+  <artifactId>lexq-sdk</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+With Gradle:
+
+```kotlin
+implementation("io.lexq:lexq-sdk:0.1.0")
+```
+
+The library has no runtime dependencies.
 
 ## Usage
 
@@ -54,7 +69,7 @@ LexqClient lexq = LexqClient.builder(System.getenv("LEXQ_API_KEY")).build();
 BigDecimal amount = new BigDecimal("150000");
 ExecuteRequest request = ExecuteRequest.builder(Map.of("paymentAmount", amount, "customerTier", "VIP"))
         // A/B routing reads trafficKey from the contexts. In the facts it is ignored.
-        // Make it a surrogate key or a keyed hash, never an email address.
+        // Make it a surrogate key or a keyed hash, never an email address or a phone number.
         .contexts(Map.of("trafficKey", customerKey))
         .idempotencyKey("checkout-" + orderId)
         .build();
@@ -83,10 +98,11 @@ as LexQ received them, `mutatedFacts()` with the new value of each fact the requ
 that a rule changed, and `generatedVariables()` with the keys the request did not send,
 such as a `SET_FACT` target. A `MUTATE_FACT` that changes `paymentAmount` also adds
 `paymentAmount__delta` to `generatedVariables()`: the net change from the value the
-request sent, not the new value. A layer or a trace list that LexQ leaves out is empty, so
-you can read it without checking for `null`, and none of the maps and lists can be changed.
+request sent, not the new value. A layer, the contexts, or a trace list that LexQ leaves
+out or sends as `null` is empty, so you can read it without checking for `null`, and none
+of the maps and lists can be changed.
 
-To send a decision's facts to another call, take each value from `mutatedFacts()` or
+To send a decision's facts in a later call, take each value from `mutatedFacts()` or
 `generatedVariables()` when it is there and from `inputFacts()` otherwise, and leave out
 `isBlocked` and the keys that end in `__delta`. LexQ answers `400` (`P-068`) when a key
 that ends in `__delta` is directly under `facts`, and the fallback runs. Send an earlier
@@ -107,7 +123,7 @@ NUMBER, LexQ can answer it with `400` (`P-060`).
 To send a fact you have no value for, put `null` in a map that accepts it, such as a
 `HashMap`: `Map.of` throws `NullPointerException` on a `null` value. LexQ keeps the key,
 but a condition on a `null` value does not match, even in a rule that blocks. Make sure
-the group still decides such a request, as
+such a request still gets a decision, as
 [When an input is null](https://docs.lexq.io/guides/policy-rules#when-an-input-is-null)
 shows. If an enabled rule reads a key that the facts leave out, LexQ answers `400`
 (`P-015`) and the call uses the fallback.
@@ -134,11 +150,11 @@ want its decision.
 A call that makes an attempt counts toward the circuit breaker when its deadline runs out,
 or its last attempt times out, cannot connect, loses its connection, gets a reply the
 JDK's HTTP client rejects, or gets a 5xx that does not carry `P-003`. `P-003` means an
-action of one of your rules failed, not that LexQ is down. After 5 counted calls in a
-row, calls go straight to the fallback for 10 seconds, and then one trial call goes
-through while the others still get the fallback. If the trial counts, the breaker opens
-again. If the trial ends with an answer that does not count, the breaker closes. If the
-trial makes no attempt or is canceled, the next call is the trial.
+action of one of your rules failed, not that LexQ is down. By default, after 5 counted
+calls in a row, calls go straight to the fallback for 10 seconds, and then one trial call
+goes through while the others still get the fallback. If the trial counts, the breaker
+opens again. If the trial ends with an answer that does not count, the breaker closes. If
+the trial makes no attempt or is canceled, the next call is the trial.
 
 The fallback receives a `LexqException`. `reason()` says why the call ended without
 LexQ's decision, and `status()` and `errorCode()` hold the HTTP status and `errorCode` of
@@ -174,8 +190,8 @@ repository root.
 I'm Sanghyun Park, and I maintain this library. I write most of it with AI coding
 tools, mainly Claude Code. I decide each change, read every commit and diff before I
 push it, and merge every pull request myself. Dependabot pushes its own branches to
-propose new versions of the CI actions and of the Maven plugins and libraries, and I read
-those changes before I merge them.
+propose new versions of the CI actions, of Maven itself, and of the Maven plugins and
+libraries, and I read those changes before I merge them.
 The rules for changing the library are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security

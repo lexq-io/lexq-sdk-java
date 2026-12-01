@@ -1,6 +1,6 @@
 # Client contract
 
-`io.lexq:lexq-sdk` follows v0.1.1 of the LexQ SDK specification. The specification's
+`io.lexq:lexq-sdk` follows v0.1.2 of the LexQ SDK specification. The specification's
 version numbers are separate from this library's. [spec/SPEC.md](spec/SPEC.md) is an
 unchanged copy of that version and says what the client must do when it calls LexQ.
 This file lists where the client does not yet do what that version says, and it maps the

@@ -16,7 +16,7 @@ final class Contract {
     /** The longest {@code Idempotency-Key} LexQ accepts, in characters. LexQ answers a longer key with {@code 400 I-003}. */
     static final int IDEMPOTENCY_KEY_MAX_LENGTH = 255;
 
-    /** How long a successful decision stays available to a repeat with the same {@code Idempotency-Key}, in hours. A later repeat is handled as a new call and is billed if it runs. */
+    /** How long a successful decision stays available to a repeat with the same {@code Idempotency-Key}, in hours. A later repeat is handled and billed as a new call. */
     static final int REPLAY_RETENTION_HOURS = 24;
 
     /** Where LexQ is. */

@@ -430,7 +430,8 @@ public final class LexqClient {
          * not the fallback. Defaults to 15 seconds. A call can set its own, and neither can turn it
          * off. When the deadline runs out after a request was sent, LexQ may still finish and bill
          * that decision. If it succeeded, repeating the call within 24 hours with the error's
-         * idempotency key returns it instead of running it again.
+         * idempotency key returns it instead of running it again, unless a fault on LexQ's side
+         * keeps LexQ from finding it.
          *
          * @throws IllegalArgumentException when {@code deadline} is not positive or is longer than
          *     {@code Long.MAX_VALUE} nanoseconds
@@ -468,12 +469,13 @@ public final class LexqClient {
          * {@code P-003}, or any other answer, nor when the wait would pass the deadline.
          *
          * <p>Every attempt sends the same {@code Idempotency-Key} and the same bytes, so when an
-         * earlier attempt succeeded, LexQ returns that decision instead of running it again. In an
-         * organization that uses <a href="https://docs.lexq.io/glossary#billing-and-infrastructure">Fail-open</a>,
+         * earlier attempt succeeded, LexQ returns that decision instead of running it again, unless a
+         * fault on LexQ's side keeps it from finding that decision. In an organization that uses
+         * <a href="https://docs.lexq.io/glossary#billing-and-infrastructure">Fail-open</a>,
          * LexQ keeps running calls through some outages in its own infrastructure. If the first attempt
          * or a retry arrives during an outage that keeps LexQ from checking whether the key is already
-         * in use, the retry does not get {@code I-002} even while the first attempt is still running:
-         * it runs the decision again and is billed as a new call.
+         * in use, a retry that arrives before LexQ has finished an earlier attempt may run the
+         * decision again instead of getting {@code I-002}, and be billed as a new call.
          */
         public Builder retries(boolean retries) {
             this.retries = retries;

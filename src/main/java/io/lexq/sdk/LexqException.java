@@ -14,7 +14,8 @@ import java.util.OptionalInt;
  *
  * <p>Keep {@link #idempotencyKey()} to repeat the call. When LexQ finished the call's decision and it
  * succeeded, a repeat with that key within 24 hours returns that decision instead of running it
- * again. <a href="https://docs.lexq.io/api/execution#retrying-a-failed-call">Retrying a Failed
+ * again, unless a fault on LexQ's side keeps LexQ from finding it.
+ * <a href="https://docs.lexq.io/api/execution#retrying-a-failed-call">Retrying a Failed
  * Call</a> says what a repeat gets otherwise.
  */
 public final class LexqException extends RuntimeException {

@@ -239,21 +239,36 @@ class ReadingTest {
 
     @Test
     void informationalResponsesBeforeTheFinalOneAreSkipped() throws Exception {
-        String decision = "{\"result\":\"SUCCESS\",\"data\":" + FakeLexq.DECISION_DATA + "}";
-        String ok = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + decision.length()
-                + "\r\n\r\n" + decision;
         for (String informational : List.of("HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload\r\n\r\n",
                 "HTTP/1.1 100 Continue\r\n\r\n", "HTTP/1.1 102 Processing\r\n\r\n", "HTTP/1.1 199 Other\r\n\r\n",
                 "HTTP/1.1 102 Processing\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </app.js>; rel=preload\r\n\r\n")) {
-            try (ServerSocket server = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
-                Thread replying = new Thread(() -> FakeLexq.replyOnce(server, informational + ok));
-                replying.setDaemon(true);
-                replying.start();
-                LexqClient client = LexqClient.builder(FakeLexq.API_KEY)
-                        .baseUrl("http://127.0.0.1:" + server.getLocalPort()).retries(false).build();
-                assertEquals("trace-1", decisionOf(client.execute("group-1", Map.of(), FALLBACK)).traceId(),
-                        informational);
-            }
+            assertEquals("trace-1", decisionOf(afterInformational(informational)).traceId(), informational);
+        }
+    }
+
+    @Test
+    void aNinthInformationalResponseFailsTheAttemptAsConnection() throws Exception {
+        // CONTRACT.md lists this limit of the JDK's HTTP client under Not followed yet, with the
+        // JDK updates that have it.
+        String informational = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\n\r\n";
+        assertEquals("trace-1", decisionOf(afterInformational(informational.repeat(4))).traceId());
+        LexqException error = errorOf(afterInformational(informational.repeat(4) + "HTTP/1.1 102 Processing\r\n\r\n"));
+        assertEquals(Reason.CONNECTION, error.reason());
+        assertEquals(1, error.attempts().size());
+    }
+
+    /** What a call with retries off gets when its attempt gets {@code informational}, then a decision. */
+    private static ExecuteResult<String> afterInformational(String informational) throws Exception {
+        String decision = "{\"result\":\"SUCCESS\",\"data\":" + FakeLexq.DECISION_DATA + "}";
+        String ok = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + decision.length()
+                + "\r\n\r\n" + decision;
+        try (ServerSocket server = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
+            Thread replying = new Thread(() -> FakeLexq.replyOnce(server, informational + ok));
+            replying.setDaemon(true);
+            replying.start();
+            LexqClient client = LexqClient.builder(FakeLexq.API_KEY)
+                    .baseUrl("http://127.0.0.1:" + server.getLocalPort()).retries(false).build();
+            return client.execute("group-1", Map.of(), FALLBACK);
         }
     }
 

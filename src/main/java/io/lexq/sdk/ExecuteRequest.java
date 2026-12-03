@@ -109,7 +109,8 @@ public final class ExecuteRequest {
          *
          * <p>Pass your own key when you may cancel a call but still want its decision: a canceled call
          * does not report the key it used. If LexQ finished the canceled call's decision and it
-         * succeeded, a repeat with the same key within 24 hours returns it.
+         * succeeded, a repeat with the same key within 24 hours returns it, unless a fault on LexQ's
+         * side keeps LexQ from finding it.
          *
          * @throws NullPointerException when {@code idempotencyKey} is {@code null}
          */

@@ -12,12 +12,13 @@ returns the decision. This library makes that call, with four safeguards:
   `Idempotency-Key`. Attempts that LexQ may have run, such as one that timed out, and
   attempts that could not connect share one retry per call. If LexQ has already finished
   an earlier attempt successfully, it returns that result instead of running the
-  decision again. In an organization that uses
+  decision again, unless a fault on LexQ's side keeps it from finding that result. In an
+  organization that uses
   [Fail-open](https://docs.lexq.io/glossary#billing-and-infrastructure), LexQ keeps
   running calls through some outages in its own infrastructure. If the first attempt or a
   retry arrives during an outage that keeps LexQ from checking whether the key is already
-  in use, the retry runs the decision again, even while the first attempt is still
-  running, and is billed as a new call.
+  in use, a retry that arrives before LexQ has finished an earlier attempt may run the
+  decision again and be billed as a new call.
 - A circuit breaker stops calling LexQ for a while when calls keep failing.
 - Every call requires a fallback, which returns the value your service uses when the call
   fails.
@@ -139,7 +140,8 @@ deadline with `ExecuteRequest.Builder.deadline` for a request that cannot wait t
 The deadline covers every attempt and every wait between them, but not the fallback. When
 the deadline runs out after a request was sent, LexQ may still finish and bill that
 decision. If it succeeded, repeating the call within 24 hours with the error's
-`idempotencyKey()` returns it instead of running it again.
+`idempotencyKey()` returns it instead of running it again, unless a fault on LexQ's side
+keeps LexQ from finding it.
 [Retrying a Failed Call](https://docs.lexq.io/api/execution#retrying-a-failed-call) says
 what a repeat gets otherwise.
 

@@ -10,6 +10,13 @@ specification onto Java.
 
 Until an item is closed, the client does what the item says instead.
 
+- **Informational responses** ([Reading a response](spec/SPEC.md#reading-a-response)):
+  the JDK's HTTP client decides which ones the client skips. JDK 17 updates before
+  17.0.13, JDK 18, and JDK 19 skip none: the client reads one as the final response, and
+  the attempt fails. On them, an attempt that gets an unrequested `101` fails as
+  `response`, not as `connection`. JDK 17.0.13, 21.0.5, and 23.0.1 and their later
+  updates, and JDK 24 and later, skip at most 8 by default, and an attempt that gets a 9th
+  fails as `connection`.
 - **Where the client starts** ([Sending a request](spec/SPEC.md#sending-a-request)): the
   client recognizes a mobile app only by `java.vm.name`, which is `Dalvik` on Android. In
   a mobile app or a web page whose Java runtime reports another name, the client starts.

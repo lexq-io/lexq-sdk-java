@@ -282,7 +282,7 @@ class DecisionTest {
     void theExampleOfTheDocumentationCompiles() {
         // The pattern in ExecuteResult's documentation, checked by the compiler of this test.
         ExecuteResult<String> result = new FallbackResult<>("fallback",
-                new LexqException("m", Reason.DEADLINE, null, null, List.of(), "k", null));
+                new LexqException("m", Reason.DEADLINE, null, null, null, List.of(), "k", null));
         String seen;
         if (result instanceof DecisionResult<String> decision) {
             seen = decision.traceId();

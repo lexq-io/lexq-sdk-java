@@ -40,7 +40,7 @@ class DocumentedDefaultsTest {
                 "not the fallback. Defaults to " + seconds(Contract.DEADLINE_MS) + " seconds.",
                 "Defaults to " + seconds(Contract.ATTEMPT_TIMEOUT_MS) + " seconds, so an attempt that hangs",
                 "A call makes at most " + Contract.MAX_ATTEMPTS + " attempts.",
-                "it waits a random time from " + backoff.get(0).minMs() + " to " + backoff.get(0).maxMs() + " ms, then "
+                "waits a random time from " + backoff.get(0).minMs() + " to " + backoff.get(0).maxMs() + " ms, then "
                         + backoff.get(1).minMs() + " to " + backoff.get(1).maxMs() + " ms, then " + backoff.get(2).minMs()
                         + " to " + backoff.get(2).maxMs() + " ms.",
                 "or " + seconds(Contract.RATE_LIMIT_WAIT.minMs()) + " to " + seconds(Contract.RATE_LIMIT_WAIT.maxMs())
@@ -62,7 +62,10 @@ class DocumentedDefaultsTest {
                 "LexQ accepts up to " + Contract.IDEMPOTENCY_KEY_MAX_LENGTH + " characters",
                 "within " + Contract.REPLAY_RETENTION_HOURS + " hours"));
         states("LexqException", List.of(
-                "1 to " + Contract.MAX_ERROR_CODE_LENGTH + " ASCII letters, digits, hyphens, or underscores",
+                "a code only when it is 1 to " + Contract.MAX_ERROR_CODE_LENGTH
+                        + " ASCII letters, digits, hyphens, or underscores",
+                "a trace ID only when it is 1 to " + Contract.MAX_TRACE_ID_LENGTH
+                        + " ASCII letters, digits, hyphens, or underscores",
                 "within " + Contract.REPLAY_RETENTION_HOURS + " hours"));
     }
 

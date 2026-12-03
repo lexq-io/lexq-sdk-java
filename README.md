@@ -9,12 +9,16 @@ returns the decision. This library makes that call, with four safeguards:
 
 - Every call has a deadline that covers its retries.
 - An attempt that times out or hits a temporary error is sent again with the same
-  `Idempotency-Key`. If LexQ has already finished an earlier attempt successfully, it
-  returns that result instead of running the decision again. In an organization that
-  uses [Fail-open](https://docs.lexq.io/glossary#billing-and-infrastructure), LexQ keeps
-  running calls when an outage stops it from checking whether another request holds the
-  key. A retry that arrives then, while an earlier attempt still holds the key, runs the
-  decision again and is billed as a new call.
+  `Idempotency-Key`. Attempts that LexQ may have run, such as one that timed out, and
+  attempts that could not connect share one retry per call. If LexQ has already finished
+  an earlier attempt successfully, it returns that result instead of running the
+  decision again, unless a fault on LexQ's side keeps it from finding that result. In an
+  organization that uses
+  [Fail-open](https://docs.lexq.io/glossary#billing-and-infrastructure), LexQ keeps
+  running calls through some outages in its own infrastructure. If the first attempt or a
+  retry arrives during an outage that keeps LexQ from checking whether the key is already
+  in use, a retry that arrives before LexQ has finished an earlier attempt may run the
+  decision again and be billed as a new call.
 - A circuit breaker stops calling LexQ for a while when calls keep failing.
 - Every call requires a fallback, which returns the value your service uses when the call
   fails.
@@ -32,14 +36,14 @@ With Maven:
 <dependency>
   <groupId>io.lexq</groupId>
   <artifactId>lexq-sdk</artifactId>
-  <version>0.1.0</version>
+  <version>0.2.0</version>
 </dependency>
 ```
 
 With Gradle:
 
 ```kotlin
-implementation("io.lexq:lexq-sdk:0.1.0")
+implementation("io.lexq:lexq-sdk:0.2.0")
 ```
 
 The library has no runtime dependencies.
@@ -136,7 +140,8 @@ deadline with `ExecuteRequest.Builder.deadline` for a request that cannot wait t
 The deadline covers every attempt and every wait between them, but not the fallback. When
 the deadline runs out after a request was sent, LexQ may still finish and bill that
 decision. If it succeeded, repeating the call within 24 hours with the error's
-`idempotencyKey()` returns it instead of running it again.
+`idempotencyKey()` returns it instead of running it again, unless a fault on LexQ's side
+keeps LexQ from finding it.
 [Retrying a Failed Call](https://docs.lexq.io/api/execution#retrying-a-failed-call) says
 what a repeat gets otherwise.
 
@@ -158,7 +163,10 @@ the trial makes no attempt or is canceled, the next call is the trial.
 
 The fallback receives a `LexqException`. `reason()` says why the call ended without
 LexQ's decision, and `status()` and `errorCode()` hold the HTTP status and `errorCode` of
-the answer that ended the call, if an answer did. `attempts()` lists every attempt, and
+the answer that ended the call, if an answer did. When that answer reports a failed
+execution that LexQ recorded, such as one that got `P-015`, `traceId()` holds the trace ID
+of its record: store it as you would a decision's `traceId()`. A `500` with `C-004`
+carries no trace ID. `attempts()` lists every attempt, and
 `idempotencyKey()` holds the key the call used, unless the key itself was refused. The
 message is one line and can include LexQ's own message, but never the API key or a raw
 response body. When the client refuses a value in the facts or the contexts, the message

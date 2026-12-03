@@ -14,7 +14,8 @@ import java.util.OptionalInt;
  *
  * <p>Keep {@link #idempotencyKey()} to repeat the call. When LexQ finished the call's decision and it
  * succeeded, a repeat with that key within 24 hours returns that decision instead of running it
- * again. <a href="https://docs.lexq.io/api/execution#retrying-a-failed-call">Retrying a Failed
+ * again, unless a fault on LexQ's side keeps LexQ from finding it.
+ * <a href="https://docs.lexq.io/api/execution#retrying-a-failed-call">Retrying a Failed
  * Call</a> says what a repeat gets otherwise.
  */
 public final class LexqException extends RuntimeException {
@@ -23,15 +24,17 @@ public final class LexqException extends RuntimeException {
     private final Reason reason;
     private final Integer status;
     private final String errorCode;
+    private final String traceId;
     private final List<Attempt> attempts;
     private final String idempotencyKey;
 
-    LexqException(String message, Reason reason, Integer status, String errorCode, List<Attempt> attempts,
-            String idempotencyKey, Throwable cause) {
+    LexqException(String message, Reason reason, Integer status, String errorCode, String traceId,
+            List<Attempt> attempts, String idempotencyKey, Throwable cause) {
         super(message, cause);
         this.reason = reason;
         this.status = status;
         this.errorCode = errorCode;
+        this.traceId = traceId;
         this.attempts = List.copyOf(attempts);
         this.idempotencyKey = idempotencyKey;
     }
@@ -53,6 +56,17 @@ public final class LexqException extends RuntimeException {
      */
     public Optional<String> errorCode() {
         return Optional.ofNullable(errorCode);
+    }
+
+    /**
+     * The trace ID of the failed execution, when the answer that ended the call carried one in
+     * {@code data.traceId}. LexQ sends one for a failed execution it recorded in its execution
+     * history, except in a {@code 500} with {@code C-004}. Store it as you would a decision's
+     * {@link DecisionResult#traceId()}. The client keeps a trace ID only when it is 1 to 64 ASCII
+     * letters, digits, hyphens, or underscores.
+     */
+    public Optional<String> traceId() {
+        return Optional.ofNullable(traceId);
     }
 
     /** Every attempt, in order. Empty when nothing was sent. */

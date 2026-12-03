@@ -23,14 +23,18 @@ final class Answers {
     record Unreached(Throwable cause) implements Outcome {}
 
     /**
-     * An answer that is not a decision. {@code errorCode} is {@code null} when the body carried none
-     * of the right form, and {@code retryAfter} when the response had no {@code Retry-After}.
+     * An answer that is not a decision. {@code errorCode} and {@code traceId} are {@code null} when
+     * the body carried none of the right form, and {@code retryAfter} when the response had no
+     * {@code Retry-After}.
      */
-    record Answered(int status, String errorCode, String message, String retryAfter) implements Outcome {}
+    record Answered(int status, String errorCode, String traceId, String message, String retryAfter)
+            implements Outcome {}
 
     // LexQ's codes look like P-015 or ACT-033. A value that is not a short token, such as text with
     // a line break, is not kept as a code.
     private static final Pattern ERROR_CODE = Pattern.compile("[A-Za-z0-9_-]{1," + Contract.MAX_ERROR_CODE_LENGTH + "}");
+    // The trace ID of a failed execution, kept only in the same kind of short token.
+    private static final Pattern TRACE_ID = Pattern.compile("[A-Za-z0-9_-]{1," + Contract.MAX_TRACE_ID_LENGTH + "}");
 
     private static final String REDIRECT = ", a redirect, which the client does not follow";
     private static final String TOO_LARGE = " with a body larger than " + Contract.MAX_RESPONSE_BYTES + " bytes";
@@ -47,34 +51,42 @@ final class Answers {
     static Outcome classify(int status, byte[] body, String retryAfter) {
         boolean redirect = status >= 300 && status < 400;
         if (body == null) {
-            return new Answered(status, null, said(status, null, redirect ? REDIRECT : TOO_LARGE, null), retryAfter);
+            return new Answered(status, null, null, said(status, null, redirect ? REDIRECT : TOO_LARGE, null),
+                    retryAfter);
         }
         Object read;
         try {
             read = JsonReader.read(body);
         } catch (UnreadableJsonException e) {
             // A load balancer's error page or a wrong host's 404 is HTML.
-            return new Answered(status, null, said(status, null, redirect ? REDIRECT : NOT_JSON, null), retryAfter);
+            String problem = redirect ? REDIRECT : e.limit() != null ? " with " + e.limit() : NOT_JSON;
+            return new Answered(status, null, null, said(status, null, problem, null), retryAfter);
         }
         if (!(read instanceof Map<?, ?> object)) {
-            return new Answered(status, null, said(status, null, redirect ? REDIRECT : NOT_AN_OBJECT, null),
+            return new Answered(status, null, null, said(status, null, redirect ? REDIRECT : NOT_AN_OBJECT, null),
                     retryAfter);
         }
         String errorCode = object.get("errorCode") instanceof String code && ERROR_CODE.matcher(code).matches()
                 ? code
                 : null;
+        // LexQ puts the trace ID of a failed execution it recorded in data.traceId, except in a 500
+        // with C-004.
+        String traceId = "ERROR".equals(object.get("result")) && object.get("data") instanceof Map<?, ?> failed
+                && failed.get("traceId") instanceof String id && TRACE_ID.matcher(id).matches()
+                ? id
+                : null;
         String message = object.get("message") instanceof String text ? text : null;
         if (redirect) {
-            return new Answered(status, errorCode, said(status, errorCode, REDIRECT, message), retryAfter);
+            return new Answered(status, errorCode, traceId, said(status, errorCode, REDIRECT, message), retryAfter);
         }
         boolean succeeded = status >= 200 && status < 300;
         if ("SUCCESS".equals(object.get("result"))) {
             if (!succeeded) {
-                return new Answered(status, errorCode, said(status, errorCode, SUCCESS_WITHOUT_2XX, message),
+                return new Answered(status, errorCode, null, said(status, errorCode, SUCCESS_WITHOUT_2XX, message),
                         retryAfter);
             }
             if (!(object.get("data") instanceof Map<?, ?> data)) {
-                return new Answered(status, errorCode, said(status, errorCode, SUCCESS_WITHOUT_DATA, message),
+                return new Answered(status, errorCode, null, said(status, errorCode, SUCCESS_WITHOUT_DATA, message),
                         retryAfter);
             }
             @SuppressWarnings("unchecked")
@@ -83,13 +95,13 @@ final class Answers {
             if (decision instanceof DecisionResult<?> result) {
                 return new Decided(result);
             }
-            return new Answered(status, errorCode,
+            return new Answered(status, errorCode, null,
                     said(status, errorCode, " with result SUCCESS but a decision " + decision, message), retryAfter);
         }
         if (succeeded) {
-            return new Answered(status, errorCode, said(status, errorCode, NO_SUCCESS, message), retryAfter);
+            return new Answered(status, errorCode, traceId, said(status, errorCode, NO_SUCCESS, message), retryAfter);
         }
-        return new Answered(status, errorCode, said(status, errorCode, "", message), retryAfter);
+        return new Answered(status, errorCode, traceId, said(status, errorCode, "", message), retryAfter);
     }
 
     /**

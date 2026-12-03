@@ -163,9 +163,10 @@ the trial makes no attempt or is canceled, the next call is the trial.
 
 The fallback receives a `LexqException`. `reason()` says why the call ended without
 LexQ's decision, and `status()` and `errorCode()` hold the HTTP status and `errorCode` of
-the answer that ended the call, if an answer did. When that answer carries the trace ID
-of a failed execution that LexQ recorded in its execution history, `traceId()` holds it:
-store it as you would a decision's `traceId()`. `attempts()` lists every attempt, and
+the answer that ended the call, if an answer did. When that answer reports a failed
+execution that LexQ recorded, such as one that got `P-015`, `traceId()` holds the trace ID
+of its record: store it as you would a decision's `traceId()`. A `500` with `C-004`
+carries no trace ID. `attempts()` lists every attempt, and
 `idempotencyKey()` holds the key the call used, unless the key itself was refused. The
 message is one line and can include LexQ's own message, but never the API key or a raw
 response body. When the client refuses a value in the facts or the contexts, the message

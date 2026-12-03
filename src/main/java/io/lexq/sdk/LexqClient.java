@@ -46,6 +46,8 @@ public final class LexqClient {
     private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
     private static final String API_PATH = "/api/v1/execution/groups/";
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
+    /** The repository's name and the version in pom.xml. A test checks that the versions match. */
+    static final String USER_AGENT = "lexq-sdk-java/0.2.0";
 
     private final String apiKey;
     private final String endpoint;
@@ -244,12 +246,13 @@ public final class LexqClient {
                 .header("Accept", "application/json")
                 .header("Content-Type", "application/json")
                 .header("Idempotency-Key", key)
+                .header("User-Agent", USER_AGENT)
                 .header("x-api-key", apiKey)
                 .build();
         Breaker.Permit permit = breaker == null ? Breaker.Permit.CLOSED : breaker.admit();
         if (permit == null) {
             return new LexqException("The circuit breaker is open, so the call did not reach LexQ",
-                    Reason.BREAKER_OPEN, null, null, List.of(), key, null);
+                    Reason.BREAKER_OPEN, null, null, null, List.of(), key, null);
         }
         Duration callDeadline = request.deadline() != null ? request.deadline() : deadline;
         long callDeadlineNanos = request.deadlineNanos() != null ? request.deadlineNanos() : deadlineNanos;
@@ -261,7 +264,7 @@ public final class LexqClient {
     }
 
     private static LexqException invalidInput(IllegalArgumentException cause, String key) {
-        return new LexqException(cause.getMessage(), Reason.INVALID_INPUT, null, null, List.of(), key, cause);
+        return new LexqException(cause.getMessage(), Reason.INVALID_INPUT, null, null, null, List.of(), key, cause);
     }
 
     /**
@@ -454,20 +457,23 @@ public final class LexqClient {
         /**
          * Turns retries on or off for every call. A call can set its own. Defaults to on.
          *
-         * <p>A call makes at most 4 attempts. After an attempt that timed out, could not connect, lost
-         * its connection, got a reply the JDK's HTTP client rejected, or got {@code 502},
-         * {@code 503}, or {@code 504}, it waits a random time from 50 to 100 ms, then 100 to 200 ms,
-         * then 200 to 400 ms. After {@code 429}, it waits as long as {@code Retry-After} asks, or 1 to
-         * 1.5 seconds without one, and after {@code I-002}, 1 to 1.5 seconds. It never retries
-         * {@code I-001}, {@code B-008}, {@code P-003}, or any other answer, nor when the wait would
-         * pass the deadline.
+         * <p>A call makes at most 4 attempts. LexQ may have run the decision when an attempt timed out,
+         * lost its connection, got a reply the JDK's HTTP client rejected, or got {@code 502} or
+         * {@code 504}, so a call sends such an attempt again only once. An attempt that could not
+         * connect counts the same, and all of these share that one retry. An attempt that got
+         * {@code 503} is sent again each time. Before these retries, the call waits a random time
+         * from 50 to 100 ms, then 100 to 200 ms, then 200 to 400 ms. After {@code 429}, it waits as
+         * long as {@code Retry-After} asks, or 1 to 1.5 seconds without one, and after
+         * {@code I-002}, 1 to 1.5 seconds. It never retries {@code I-001}, {@code B-008},
+         * {@code P-003}, or any other answer, nor when the wait would pass the deadline.
          *
          * <p>Every attempt sends the same {@code Idempotency-Key} and the same bytes, so when an
          * earlier attempt succeeded, LexQ returns that decision instead of running it again. In an
          * organization that uses <a href="https://docs.lexq.io/glossary#billing-and-infrastructure">Fail-open</a>,
-         * LexQ keeps running calls when an outage stops it from checking whether another request holds
-         * the key. A retry that arrives then, while an earlier attempt still holds the key, runs
-         * the decision again and is billed as a new call.
+         * LexQ keeps running calls through some outages in its own infrastructure. If the first attempt
+         * or a retry arrives during an outage that keeps LexQ from checking whether the key is already
+         * in use, the retry does not get {@code I-002} even while the first attempt is still running:
+         * it runs the decision again and is billed as a new call.
          */
         public Builder retries(boolean retries) {
             this.retries = retries;

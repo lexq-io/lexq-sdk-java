@@ -7,6 +7,9 @@ import static io.lexq.sdk.FakeLexq.json;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
@@ -161,6 +164,96 @@ class ReadingTest {
             assertEquals("LexQ answered 503 with a body larger than " + Contract.MAX_RESPONSE_BYTES + " bytes",
                     error.getMessage());
             assertTrue(elapsedMillis < 2_000, "ended after " + elapsedMillis + " ms");
+        }
+    }
+
+    @Test
+    void aBodyAtTheNestingAndNumberLimitsCarriesADecisionAndOnePastEitherIsAFailureThatKeepsItsStatus()
+            throws Exception {
+        // The body's outermost braces, data, and inputFacts are the first three levels.
+        int lists = Contract.MAX_RESPONSE_NESTING_DEPTH - 3;
+        String number = "1" + "0".repeat(Contract.MAX_RESPONSE_NUMBER_LENGTH - 1);
+        try (FakeLexq lexq = FakeLexq.start(FakeLexq.decision(facts("[".repeat(lists) + "]".repeat(lists), number)))) {
+            DecisionResult<String> decision = decisionOf(lexq.client().build().execute("group-1", Map.of(), FALLBACK));
+            assertEquals(new BigDecimal(number), decision.inputFacts().get("n"));
+        }
+        LexqException deeper = errorFor(FakeLexq.decision(facts("[".repeat(lists + 1) + "]".repeat(lists + 1), "1")));
+        assertEquals(Reason.RESPONSE, deeper.reason());
+        assertEquals(OptionalInt.of(200), deeper.status());
+        assertEquals("LexQ answered 200 with a body nested deeper than " + Contract.MAX_RESPONSE_NESTING_DEPTH
+                + " levels", deeper.getMessage());
+        LexqException longer = errorFor(FakeLexq.decision(facts("[]", number + "0")));
+        assertEquals(OptionalInt.of(200), longer.status());
+        assertEquals("LexQ answered 200 with a number longer than " + Contract.MAX_RESPONSE_NUMBER_LENGTH
+                + " characters", longer.getMessage());
+        // An error past a limit keeps its status, though its code is not read.
+        LexqException error = errorFor(json(400, "{\"result\":\"ERROR\",\"errorCode\":\"P-015\",\"data\":{\"n\":"
+                + number + "0}}"));
+        assertEquals(OptionalInt.of(400), error.status());
+        assertEquals(Optional.empty(), error.errorCode());
+    }
+
+    /** Decision data whose inputFacts hold the JSON text {@code nested} under nested and {@code number} under n. */
+    private static String facts(String nested, String number) {
+        return "{\"traceId\":\"trace-1\"," + FakeLexq.CALL_FIELDS + ",\"inputFacts\":{\"nested\":" + nested
+                + ",\"n\":" + number + "},\"inputContexts\":{},\"mutatedFacts\":{},\"generatedVariables\":{},"
+                + "\"executionTraces\":[],\"decisionTraces\":[]}";
+    }
+
+    @Test
+    void aFailedExecutionThatLexqRecordedCarriesItsTraceIdWhenTheTraceIdHasTheRightForm() throws Exception {
+        String longest = "t".repeat(Contract.MAX_TRACE_ID_LENGTH);
+        for (String id : List.of("2e31f2b8-6c1d-4b8e-9f00-000000000001", longest, "A_z-0")) {
+            LexqException error = errorFor(json(400, failed("P-015", "\"" + id + "\"")));
+            assertEquals(Optional.of(id), error.traceId(), id);
+            assertEquals(Optional.of("P-015"), error.errorCode());
+        }
+        for (String id : List.of("\"" + longest + "t\"", "\"\"", "\"t 1\"", "\"t\\n1\"", "\"té\"", "15", "null")) {
+            assertEquals(Optional.empty(), errorFor(json(400, failed("P-015", id))).traceId(), id);
+        }
+        assertEquals(Optional.empty(), errorFor(json(404, envelope("P-001", "m"))).traceId());
+        // Only an answer with result ERROR reports a failed execution.
+        assertEquals(Optional.empty(),
+                errorFor(json(400, "{\"errorCode\":\"P-015\",\"data\":{\"traceId\":\"t-1\"}}")).traceId());
+        assertEquals(Optional.empty(),
+                errorFor(json(500, "{\"result\":\"SUCCESS\",\"data\":" + FakeLexq.DECISION_DATA + "}")).traceId());
+    }
+
+    @Test
+    void theTraceIdComesFromTheAnswerThatEndedTheCall() throws Exception {
+        try (FakeLexq lexq = FakeLexq.start(json(502, failed("X-1", "\"trace-502\"")),
+                json(400, failed("P-015", "\"trace-400\"")))) {
+            LexqException error = errorOf(lexq.client().build().execute("group-1", Map.of(), FALLBACK));
+            assertEquals(Optional.of("trace-400"), error.traceId());
+        }
+        try (FakeLexq lexq = FakeLexq.start(json(502, failed("X-1", "\"trace-502\"")), FakeLexq.error(404, "P-001"))) {
+            assertEquals(Optional.empty(), errorOf(lexq.client().build().execute("group-1", Map.of(), FALLBACK)).traceId());
+        }
+    }
+
+    /** LexQ's error envelope for a failed execution, with {@code traceId} as JSON text in data. */
+    private static String failed(String errorCode, String traceId) {
+        return "{\"result\":\"ERROR\",\"errorCode\":\"" + errorCode + "\",\"message\":\"m\",\"data\":{\"traceId\":"
+                + traceId + "}}";
+    }
+
+    @Test
+    void informationalResponsesBeforeTheFinalOneAreSkipped() throws Exception {
+        String decision = "{\"result\":\"SUCCESS\",\"data\":" + FakeLexq.DECISION_DATA + "}";
+        String ok = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + decision.length()
+                + "\r\n\r\n" + decision;
+        for (String informational : List.of("HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload\r\n\r\n",
+                "HTTP/1.1 100 Continue\r\n\r\n", "HTTP/1.1 102 Processing\r\n\r\n", "HTTP/1.1 199 Other\r\n\r\n",
+                "HTTP/1.1 102 Processing\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </app.js>; rel=preload\r\n\r\n")) {
+            try (ServerSocket server = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
+                Thread replying = new Thread(() -> FakeLexq.replyOnce(server, informational + ok));
+                replying.setDaemon(true);
+                replying.start();
+                LexqClient client = LexqClient.builder(FakeLexq.API_KEY)
+                        .baseUrl("http://127.0.0.1:" + server.getLocalPort()).retries(false).build();
+                assertEquals("trace-1", decisionOf(client.execute("group-1", Map.of(), FALLBACK)).traceId(),
+                        informational);
+            }
         }
     }
 

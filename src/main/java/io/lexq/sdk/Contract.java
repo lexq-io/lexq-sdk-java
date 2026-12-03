@@ -49,6 +49,12 @@ final class Contract {
     /** The largest response body the client reads, in bytes. */
     static final int MAX_RESPONSE_BYTES = 16777216;
 
+    /** How many levels of objects and lists the client reads in a response body, counting its outermost braces. */
+    static final int MAX_RESPONSE_NESTING_DEPTH = 512;
+
+    /** The longest number the client reads in a response body, in characters, its sign, decimal point, and exponent included. */
+    static final int MAX_RESPONSE_NUMBER_LENGTH = 10000;
+
     /** The longest part of LexQ's {@code message} an error message keeps, in UTF-16 code units. */
     static final int MAX_MESSAGE_LENGTH = 1000;
 
@@ -57,4 +63,7 @@ final class Contract {
 
     /** The longest {@code errorCode} an error keeps, in characters. */
     static final int MAX_ERROR_CODE_LENGTH = 32;
+
+    /** The longest trace ID an error keeps, in characters. */
+    static final int MAX_TRACE_ID_LENGTH = 64;
 }

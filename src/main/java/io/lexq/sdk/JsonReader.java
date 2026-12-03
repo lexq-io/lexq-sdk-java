@@ -18,18 +18,22 @@ import java.util.Map;
  * {@code BigDecimal} with the digits and the scale as written, so {@code 1.50} keeps its scale of 2.
  *
  * <p>The body must be UTF-8. When an object repeats a key, the last value wins, as in JavaScript's
- * {@code JSON.parse}. The reader keeps its own stack instead of calling itself, so no nesting
+ * {@code JSON.parse}. The reader keeps its own stack instead of calling itself, so nesting never
  * overflows the thread's stack.
+ *
+ * <p>The reader refuses a body that nests objects and lists deeper than
+ * {@link Contract#MAX_RESPONSE_NESTING_DEPTH} levels, counting the outermost braces as the first, or
+ * that holds a number longer than {@link Contract#MAX_RESPONSE_NUMBER_LENGTH} characters, and it
+ * builds no value past either limit. The number limit exists because {@code new BigDecimal(String)}
+ * takes time that grows with the square of the number's length.
  */
 final class JsonReader {
     private JsonReader() {}
 
-    /**
-     * The longest number the reader accepts, in characters. {@code new BigDecimal(String)} takes time
-     * that grows with the square of the number's length, so one long number could hold up the
-     * caller's thread long after the body arrived.
-     */
-    static final int MAX_NUMBER_LENGTH = 1000;
+    private static final String DEEPER =
+            "a body nested deeper than " + Contract.MAX_RESPONSE_NESTING_DEPTH + " levels";
+    private static final String LONGER =
+            "a number longer than " + Contract.MAX_RESPONSE_NUMBER_LENGTH + " characters";
 
     /** The value the body holds. */
     static Object read(byte[] body) throws UnreadableJsonException {
@@ -78,6 +82,11 @@ final class JsonReader {
                 space();
                 Object value;
                 char c = next();
+                // An empty object or list is a level too, though it never stays open.
+                if ((c == '{' || c == '[') && open.size() >= Contract.MAX_RESPONSE_NESTING_DEPTH) {
+                    at--;
+                    throw pastLimit(DEEPER);
+                }
                 if (c == '{') {
                     space();
                     if (take('}')) {
@@ -255,9 +264,9 @@ final class JsonReader {
                     throw error("bad number");
                 }
             }
-            if (at - start > MAX_NUMBER_LENGTH) {
+            if (at - start > Contract.MAX_RESPONSE_NUMBER_LENGTH) {
                 at = start;
-                throw error("a number longer than " + MAX_NUMBER_LENGTH + " characters");
+                throw pastLimit(LONGER);
             }
             // JDK 17 refuses an exponent outside the range of an int even when the scale would fit,
             // as in 1.5E+2147483648, which JDK 21 and 25 read. The reader refuses it on every JDK.
@@ -331,6 +340,10 @@ final class JsonReader {
 
         private UnreadableJsonException error(String problem) {
             return new UnreadableJsonException("The body cannot be read as JSON: " + problem + " at offset " + at + ".");
+        }
+
+        private UnreadableJsonException pastLimit(String limit) {
+            return new UnreadableJsonException("The client refuses " + limit + " at offset " + at + ".", limit);
         }
     }
 }

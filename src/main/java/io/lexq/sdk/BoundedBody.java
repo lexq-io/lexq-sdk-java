@@ -12,8 +12,9 @@ import java.util.concurrent.Flow;
 
 /**
  * Reads a response body of at most {@link Contract#MAX_RESPONSE_BYTES} bytes, for every status. The
- * body is {@code null} when the response is larger, so one response cannot fill the caller's memory.
- * A body whose {@code Content-Length} is larger is not read at all.
+ * body is {@code null} when the response is larger. A body whose {@code Content-Length} is larger is
+ * not read at all. The limit bounds the bytes read, not the memory the values take once
+ * {@link JsonReader} builds them.
  */
 final class BoundedBody implements BodyHandler<byte[]> {
     static final BoundedBody HANDLER = new BoundedBody(Contract.MAX_RESPONSE_BYTES);

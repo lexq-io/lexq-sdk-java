@@ -156,7 +156,8 @@ class DeadlineTest {
                     .execute("group-1", Map.of(), FALLBACK));
             assertEquals(Reason.TIMEOUT, error.reason());
             assertEquals("LexQ did not answer within the 100 ms attempt timeout", error.getMessage());
-            assertEquals(Contract.MAX_ATTEMPTS, error.attempts().size());
+            // LexQ may have run an attempt that timed out, so the call sends it again only once.
+            assertEquals(2, error.attempts().size());
             for (Attempt attempt : error.attempts()) {
                 assertEquals(Attempt.Outcome.TIMEOUT, attempt.outcome());
             }

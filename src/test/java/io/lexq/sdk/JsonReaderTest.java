@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -65,13 +66,58 @@ class JsonReaderTest {
 
     @Test
     void readsANumberAsLongAsTheLimitAndRefusesALongerOne() throws UnreadableJsonException {
-        String longest = "1" + "0".repeat(JsonReader.MAX_NUMBER_LENGTH - 1);
+        int limit = Contract.MAX_RESPONSE_NUMBER_LENGTH;
+        String longest = "1" + "0".repeat(limit - 1);
         BigDecimal number = (BigDecimal) ((List<?>) read("[" + longest + "]")).get(0);
-        assertEquals(JsonReader.MAX_NUMBER_LENGTH, number.precision());
-        assertEquals("The body cannot be read as JSON: a number longer than " + JsonReader.MAX_NUMBER_LENGTH
-                + " characters at offset 1.", refusal("[" + longest + "0]"));
-        assertEquals("The body cannot be read as JSON: a number longer than " + JsonReader.MAX_NUMBER_LENGTH
-                + " characters at offset 0.", refusal("-0." + "0".repeat(JsonReader.MAX_NUMBER_LENGTH)));
+        assertEquals(limit, number.precision());
+        // The sign, the decimal point, and the exponent count too.
+        String signed = "-1." + "0".repeat(limit - 6) + "E+5";
+        assertEquals(limit, signed.length());
+        assertEquals(new BigDecimal(signed), read(signed));
+        String longer = "The client refuses a number longer than " + limit + " characters at offset ";
+        assertEquals(longer + "1.", refusal("[" + longest + "0]"));
+        assertEquals(longer + "0.", refusal("-0." + "0".repeat(limit - 2)));
+        assertEquals(longer + "0.", refusal("-1." + "0".repeat(limit - 5) + "E+5"));
+        assertEquals("a number longer than " + limit + " characters", refused("[" + longest + "0]").limit());
+    }
+
+    @Test
+    void readsNestingToTheLimitAndRefusesDeeperNestingEvenWhenTheDeepestLevelIsEmpty()
+            throws UnreadableJsonException {
+        int limit = Contract.MAX_RESPONSE_NESTING_DEPTH;
+        String deeper = "The client refuses a body nested deeper than " + limit + " levels at offset ";
+        for (String innermost : List.of("", "1")) {
+            assertEquals(limit, levels(read("[".repeat(limit) + innermost + "]".repeat(limit))));
+            assertEquals(deeper + limit + ".", refusal("[".repeat(limit + 1) + innermost + "]".repeat(limit + 1)));
+        }
+        String key = "{\"a\":";
+        assertEquals(limit, levels(read(key.repeat(limit - 1) + "{}" + "}".repeat(limit - 1))));
+        assertEquals(deeper + (key.length() * limit) + ".", refusal(key.repeat(limit) + "{}" + "}".repeat(limit)));
+        assertEquals("a body nested deeper than " + limit + " levels",
+                refused("[".repeat(limit + 1) + "]".repeat(limit + 1)).limit());
+        assertNull(refused("[1,]").limit());
+    }
+
+    @Test
+    void refusesDeepNestingWithoutOverflowingTheStack() {
+        int depth = 200_000;
+        refusal("[".repeat(depth) + "]".repeat(depth));
+        refusal("{\"a\":".repeat(depth) + "1" + "}".repeat(depth));
+    }
+
+    /** How many objects and lists the value nests, counting itself, along its first entries. */
+    private static int levels(Object value) {
+        int levels = 0;
+        while (value instanceof List<?> || value instanceof Map<?, ?>) {
+            levels++;
+            Iterator<?> entries = value instanceof List<?> list ? list.iterator() : ((Map<?, ?>) value).values().iterator();
+            value = entries.hasNext() ? entries.next() : null;
+        }
+        return levels;
+    }
+
+    private static UnreadableJsonException refused(String text) {
+        return assertThrows(UnreadableJsonException.class, () -> read(text));
     }
 
     @Test
@@ -137,18 +183,6 @@ class JsonReaderTest {
         assertThrows(UnsupportedOperationException.class, () -> list.set(0, 2));
         assertThrows(UnsupportedOperationException.class, () -> empty.put("e", 1));
         assertThrows(UnsupportedOperationException.class, () -> emptyList.add(1));
-    }
-
-    @Test
-    void readsAnyNestingWithoutOverflowingTheStack() throws UnreadableJsonException {
-        int depth = 200_000;
-        Object value = read("[".repeat(depth) + "]".repeat(depth));
-        int levels = 0;
-        while (value instanceof List<?> list) {
-            levels++;
-            value = list.isEmpty() ? null : list.get(0);
-        }
-        assertEquals(depth, levels);
     }
 
     @Test

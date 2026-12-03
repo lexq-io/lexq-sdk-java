@@ -61,6 +61,11 @@ final class Call {
     private final long deadlineAt;
     /** Changed only by the current step, and each step starts after the one before it ends. */
     private final List<Attempt> attempts = new ArrayList<>();
+    /**
+     * Whether the call has sent again an attempt that LexQ may have run, which it does only once.
+     * Changed only by the current step, as {@link #attempts} is.
+     */
+    private boolean resentMaybeRun;
     private final AtomicBoolean ended = new AtomicBoolean();
     private volatile Runnable stopCurrent;
 
@@ -180,9 +185,9 @@ final class Call {
     }
 
     /** How long to wait before the next attempt, or -1 when the outcome is not retried. */
-    private static long waitBefore(Outcome outcome, int failedAttempts) {
+    private long waitBefore(Outcome outcome, int failedAttempts) {
         if (outcome instanceof TimedOut || outcome instanceof Unreached) {
-            return Waits.backoff(failedAttempts, ThreadLocalRandom.current());
+            return resendMaybeRun(failedAttempts);
         }
         Answered answer = (Answered) outcome;
         if (answer.errorCode() != null) {
@@ -204,14 +209,29 @@ final class Call {
         }
         switch (answer.status()) {
             case 502:
-            case 503:
             case 504:
+                return resendMaybeRun(failedAttempts);
+            case 503:
                 return Waits.backoff(failedAttempts, ThreadLocalRandom.current());
             case 429:
                 return Waits.rateLimit(answer.retryAfter(), System.currentTimeMillis(), ThreadLocalRandom.current());
             default:
                 return -1;
         }
+    }
+
+    /**
+     * The backoff before sending again an attempt that LexQ may have run, because it timed out, its
+     * connection failed, the JDK's HTTP client rejected its reply, or it got a {@code 502} or
+     * {@code 504}, or -1 when the call has already done that once. A connection that failed before
+     * the request went out counts the same.
+     */
+    private long resendMaybeRun(int failedAttempts) {
+        if (resentMaybeRun) {
+            return -1;
+        }
+        resentMaybeRun = true;
+        return Waits.backoff(failedAttempts, ThreadLocalRandom.current());
     }
 
     private void finish(Object outcome) {
@@ -268,24 +288,24 @@ final class Call {
 
     private LexqException deadlineError() {
         return new LexqException("LexQ did not answer within the " + deadline.toMillis() + " ms deadline",
-                Reason.DEADLINE, null, null, attempts, idempotencyKey, null);
+                Reason.DEADLINE, null, null, null, attempts, idempotencyKey, null);
     }
 
     private LexqException failure(Outcome outcome, long limit) {
         if (outcome instanceof TimedOut) {
             return new LexqException("LexQ did not answer within the " + millis(limit) + " ms attempt timeout",
-                    Reason.TIMEOUT, null, null, attempts, idempotencyKey, null);
+                    Reason.TIMEOUT, null, null, null, attempts, idempotencyKey, null);
         }
         if (outcome instanceof Unreached unreached) {
             // The exception that ended the attempt is not kept as the cause. When the reply is not
             // valid HTTP, that exception's message can quote it, and a LexqException never carries
             // a raw reply.
             return new LexqException("Could not reach LexQ: " + unreached.cause().getClass().getName(),
-                    Reason.CONNECTION, null, null, attempts, idempotencyKey, null);
+                    Reason.CONNECTION, null, null, null, attempts, idempotencyKey, null);
         }
         Answered answer = (Answered) outcome;
-        return new LexqException(answer.message(), Reason.RESPONSE, answer.status(), answer.errorCode(), attempts,
-                idempotencyKey, null);
+        return new LexqException(answer.message(), Reason.RESPONSE, answer.status(), answer.errorCode(),
+                answer.traceId(), attempts, idempotencyKey, null);
     }
 
     private static Attempt attemptOf(Outcome outcome, long took) {

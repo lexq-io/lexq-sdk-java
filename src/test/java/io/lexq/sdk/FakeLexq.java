@@ -6,10 +6,12 @@ import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +21,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * A server on 127.0.0.1 that answers the nth request with the nth responder, and every request after
@@ -148,6 +152,30 @@ final class FakeLexq implements AutoCloseable {
     static int closedPort() throws IOException {
         try (ServerSocket socket = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
             return socket.getLocalPort();
+        }
+    }
+
+    /**
+     * Reads one request and answers it with {@code reply}, which need not be HTTP, for an answer this
+     * server cannot send.
+     */
+    static void replyOnce(ServerSocket server, String reply) {
+        try (Socket socket = server.accept()) {
+            socket.setSoTimeout(5000);
+            InputStream in = socket.getInputStream();
+            StringBuilder head = new StringBuilder();
+            int read;
+            while (head.indexOf("\r\n\r\n") < 0 && (read = in.read()) >= 0) {
+                head.append((char) read);
+            }
+            Matcher length = Pattern.compile("(?i)\r\ncontent-length: *(\\d+)").matcher(head);
+            in.readNBytes(length.find() ? Integer.parseInt(length.group(1)) : 0);
+            socket.getOutputStream().write(reply.getBytes(StandardCharsets.US_ASCII));
+            socket.shutdownOutput();
+            // Waits for the client to close its end, so the reply is read before the connection ends.
+            in.readAllBytes();
+        } catch (IOException e) {
+            // The client closed the connection, or did not within the timeout.
         }
     }
 

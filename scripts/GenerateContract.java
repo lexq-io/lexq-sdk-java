@@ -100,12 +100,20 @@ public final class GenerateContract {
                     "How long the breaker stays open before one trial call goes through, in milliseconds."),
             new Default("maxResponseBytes", "MAX_RESPONSE_BYTES", Kind.COUNT,
                     "The largest response body the client reads, in bytes."),
+            new Default("maxResponseNestingDepth", "MAX_RESPONSE_NESTING_DEPTH", Kind.COUNT,
+                    "How many levels of objects and lists the client reads in a response body, counting its"
+                            + " outermost braces."),
+            new Default("maxResponseNumberLength", "MAX_RESPONSE_NUMBER_LENGTH", Kind.COUNT,
+                    "The longest number the client reads in a response body, in characters, its sign, decimal"
+                            + " point, and exponent included."),
             new Default("maxMessageLength", "MAX_MESSAGE_LENGTH", Kind.COUNT,
                     "The longest part of LexQ's {@code message} an error message keeps, in UTF-16 code units."),
             new Default("maxKeyPathLength", "MAX_KEY_PATH_LENGTH", Kind.COUNT,
                     "The longest key path an error message keeps, in UTF-16 code units."),
             new Default("maxErrorCodeLength", "MAX_ERROR_CODE_LENGTH", Kind.COUNT,
-                    "The longest {@code errorCode} an error keeps, in characters."));
+                    "The longest {@code errorCode} an error keeps, in characters."),
+            new Default("maxTraceIdLength", "MAX_TRACE_ID_LENGTH", Kind.COUNT,
+                    "The longest trace ID an error keeps, in characters."));
 
     public static void main(String[] args) throws IOException {
         List<String> rest = new ArrayList<>(List.of(args));

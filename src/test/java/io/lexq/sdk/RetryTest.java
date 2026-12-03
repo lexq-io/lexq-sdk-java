@@ -107,13 +107,39 @@ class RetryTest {
     }
 
     @Test
-    void aConnectionThatFailsIsRetried() throws Exception {
+    void aConnectionThatFailsIsRetriedOnce() throws Exception {
         LexqClient client = LexqClient.builder(FakeLexq.API_KEY)
                 .baseUrl("http://127.0.0.1:" + FakeLexq.closedPort()).breaker(false).build();
         LexqException error = errorOf(client.execute("group-1", Map.of(), FALLBACK));
         assertEquals(Reason.CONNECTION, error.reason());
-        assertEquals(Contract.MAX_ATTEMPTS, error.attempts().size());
+        assertEquals(2, error.attempts().size());
         assertTrue(error.getMessage().startsWith("Could not reach LexQ: java."), error.getMessage());
+    }
+
+    @Test
+    void aTimeoutAConnectionThatBreaksA502AndA504ShareOneRetryPerCall() throws Exception {
+        List<FakeLexq.Responder> maybeRun = List.of(FakeLexq.hang(), FakeLexq.drop(), error(502, "X-1"),
+                error(504, "X-1"));
+        for (FakeLexq.Responder first : maybeRun) {
+            for (FakeLexq.Responder second : maybeRun) {
+                assertEquals(2, called(first, second, decision()).received.size());
+            }
+        }
+    }
+
+    @Test
+    void retriesAfterA503A429AndI002DoNotUseTheOneRetry() throws Exception {
+        assertEquals(4, called(error(503, "X-1"), error(502, "X-1"), error(503, "X-1"), decision()).received.size());
+        assertEquals(3, called(error(429, "C-007", Map.of("Retry-After", "0")), FakeLexq.hang(), decision())
+                .received.size());
+        assertEquals(3, called(error(409, Call.KEY_IN_USE), error(504, "X-1"), decision()).received.size());
+        // Once a timeout has used the one retry, a 503 is still sent again, and a 502 then ends the call.
+        try (FakeLexq lexq = FakeLexq.start(FakeLexq.hang(), error(503, "X-1"), error(502, "X-1"), decision())) {
+            LexqException error = errorOf(lexq.client().attemptTimeout(Duration.ofMillis(200)).breaker(false).build()
+                    .execute("group-1", Map.of(), FALLBACK));
+            assertEquals(OptionalInt.of(502), error.status());
+            assertEquals(3, error.attempts().size());
+        }
     }
 
     @Test

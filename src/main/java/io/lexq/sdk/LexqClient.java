@@ -1,10 +1,14 @@
 package io.lexq.sdk;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -15,8 +19,10 @@ import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import javax.net.ssl.SSLContext;
 
 /**
  * Calls LexQ's execution API with four safeguards: a deadline that covers every attempt, retries
@@ -46,8 +52,14 @@ public final class LexqClient {
     private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
     private static final String API_PATH = "/api/v1/execution/groups/";
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
+    private static final long FULL_HEAP_PAUSE_NANOS = 100_000_000;
     /** The repository's name and the version in pom.xml. A test checks that the versions match. */
-    static final String USER_AGENT = "lexq-sdk-java/0.2.0";
+    static final String USER_AGENT = "lexq-sdk-java/0.2.1";
+
+    static {
+        // fail() needs this class when the heap is full, and loading a class takes memory.
+        LockSupport.parkNanos(1);
+    }
 
     private final String apiKey;
     private final String endpoint;
@@ -56,7 +68,7 @@ public final class LexqClient {
     private final long attemptTimeoutNanos;
     private final boolean retries;
     private final Breaker breaker;
-    private final HttpClient http;
+    private final Connections connections;
 
     private LexqClient(Builder builder) {
         if ("Dalvik".equals(System.getProperty("java.vm.name"))) {
@@ -72,12 +84,26 @@ public final class LexqClient {
         this.breaker = builder.breaker
                 ? new Breaker(builder.breakerThreshold, builder.breakerCooldownNanos, builder.nanoClock)
                 : null;
+        // An HttpClient that is made later must trust the same servers and use the same proxies as the first
+        // one, whatever the application has made the JVM's defaults by then.
+        SSLContext trust = defaultTrust();
+        ProxySelector proxies = ProxySelector.getDefault();
         // NEVER is the JDK's default. A client built with Redirect.NORMAL would send x-api-key, and
         // after a 307 or 308 the body too, to the address a redirect names.
-        this.http = HttpClient.newBuilder()
+        this.connections = new Connections(() -> HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .executor(Call.WORKERS)
-                .build();
+                .sslContext(trust)
+                .proxy(proxies == null ? HttpClient.Builder.NO_PROXY : proxies)
+                .executor(Call::onWorker)
+                .build(), builder.nanoClock, Call::startAttempt, Call::afterALook);
+    }
+
+    private static SSLContext defaultTrust() {
+        try {
+            return SSLContext.getDefault();
+        } catch (NoSuchAlgorithmException e) {
+            throw new UncheckedIOException(new IOException(e));
+        }
     }
 
     /**
@@ -214,13 +240,9 @@ public final class LexqClient {
             return result;
         }
         Cancelable<ExecuteResult<T>> result = new Cancelable<>(call);
-        call.ending.whenComplete((ending, failure) -> {
-            if (failure == null) {
-                Call.onWorker(() -> complete(result, ending, fallback));
-            } else {
-                result.completeExceptionally(failure);
-            }
-        });
+        // Made here, because there may be no memory for it when the call ends.
+        Runnable completion = () -> complete(result, call.ending.join(), fallback);
+        call.ending.thenRun(() -> Call.onWorker(completion));
         return result;
     }
 
@@ -241,14 +263,12 @@ public final class LexqClient {
         } catch (UnsendableValueException e) {
             return invalidInput(e, key);
         }
-        HttpRequest http = HttpRequest.newBuilder(uri)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body))
+        HttpRequest.Builder http = HttpRequest.newBuilder(uri)
                 .header("Accept", "application/json")
                 .header("Content-Type", "application/json")
                 .header("Idempotency-Key", key)
                 .header("User-Agent", USER_AGENT)
-                .header("x-api-key", apiKey)
-                .build();
+                .header("x-api-key", apiKey);
         Breaker.Permit permit = breaker == null ? Breaker.Permit.CLOSED : breaker.admit();
         if (permit == null) {
             return new LexqException("The circuit breaker is open, so the call did not reach LexQ",
@@ -257,8 +277,8 @@ public final class LexqClient {
         Duration callDeadline = request.deadline() != null ? request.deadline() : deadline;
         long callDeadlineNanos = request.deadlineNanos() != null ? request.deadlineNanos() : deadlineNanos;
         boolean callRetries = request.retries() != null ? request.retries() : retries;
-        Call call = new Call(this.http, http, key, callDeadline, callDeadlineNanos, attemptTimeoutNanos, callRetries,
-                breaker, permit);
+        Call call = new Call(connections, http, body, key, callDeadline, callDeadlineNanos, attemptTimeoutNanos,
+                callRetries, breaker, permit);
         call.start();
         return call;
     }
@@ -296,7 +316,18 @@ public final class LexqClient {
         try {
             result.complete(settle(ending, fallback));
         } catch (Throwable thrown) {
-            result.completeExceptionally(thrown);
+            fail(result, thrown);
+        }
+    }
+
+    /** Fails the future as soon as there is memory for it, because its caller may wait for it without a limit. */
+    static void fail(CompletableFuture<?> result, Throwable thrown) {
+        while (!result.isDone()) {
+            try {
+                result.completeExceptionally(thrown);
+            } catch (Throwable full) {
+                LockSupport.parkNanos(FULL_HEAP_PAUSE_NANOS);
+            }
         }
     }
 
@@ -304,6 +335,9 @@ public final class LexqClient {
         if (ending instanceof LexqException error) {
             // The deadline covers the attempts to reach LexQ, not the fallback.
             return new FallbackResult<>(fallback.apply(error), error);
+        }
+        if (ending instanceof Throwable defect) {
+            throw defect(defect);
         }
         // A DecisionResult holds no value of the fallback's type, so it is one for every type.
         @SuppressWarnings("unchecked")
@@ -485,16 +519,16 @@ public final class LexqClient {
         /**
          * Turns the circuit breaker on or off. Defaults to on.
          *
-         * <p>A call that makes an attempt counts toward the breaker when its deadline runs out, or its
-         * last attempt times out, cannot connect, loses its connection, gets a reply the JDK's HTTP
-         * client rejects, or gets a 5xx that does not carry {@code P-003}. Any other call that gets
-         * an answer resets the count. {@code P-003} means an action of a matched rule failed, not that
-         * LexQ is down. After 5 counted calls in a row, calls go straight to the fallback for 10
-         * seconds, and then one trial call goes through while the others still get the fallback. If
-         * the trial counts, the breaker opens again. If the trial ends with an answer that does not
-         * count, the breaker closes. If the trial makes no attempt or is canceled, the next call is
-         * the trial. {@link #breakerThreshold(int)} sets how many counted calls in a row open the
-         * breaker, and {@link #breakerCooldown(Duration)} sets how long it stays open.
+         * <p>A call that makes an attempt counts toward the breaker when it ends with the reason
+         * {@link Reason#DEADLINE}, {@link Reason#TIMEOUT}, or {@link Reason#CONNECTION}, or with a 5xx
+         * that does not carry {@code P-003}. Any other call that gets an answer resets the count.
+         * {@code P-003} means an action of a matched rule failed, not that LexQ is down. After 5
+         * counted calls in a row, calls go straight to the fallback for 10 seconds, and then one trial
+         * call goes through while the others still get the fallback. If the trial counts, the breaker
+         * opens again. If the trial ends with an answer that does not count, the breaker closes. If the
+         * trial makes no attempt or is canceled, the next call is the trial.
+         * {@link #breakerThreshold(int)} sets how many counted calls in a row open the breaker, and
+         * {@link #breakerCooldown(Duration)} sets how long it stays open.
          */
         public Builder breaker(boolean breaker) {
             this.breaker = breaker;
@@ -525,7 +559,7 @@ public final class LexqClient {
             return this;
         }
 
-        /** The clock the breaker measures its cool-down with, for tests. */
+        /** The clock that the breaker and the connections measure with, for tests. */
         Builder nanoClock(LongSupplier nanoClock) {
             this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
             return this;

@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -26,7 +27,11 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
@@ -50,6 +55,118 @@ class FallbackTest {
                 "lexq.executeAsync(\"group-1\", ExecuteRequest.builder(Map.of()).build()%s);")) {
             assertTrue(compiles(String.format(call, ", error -> \"fallback\"")), call);
             assertFalse(compiles(String.format(call, "")), call);
+        }
+    }
+
+    @Test
+    void aCallGetsADecisionWhileNoWorkerCanStartAndAfterwards() throws Exception {
+        try (FakeLexq lexq = FakeLexq.start(decision())) {
+            LexqClient client = lexq.client().build();
+            decisionOf(client.execute("group-1", Map.of(), FALLBACK));
+            withoutNewThreads((ThreadPoolExecutor) Call.WORKERS, () -> {
+                decisionOf(client.execute("group-1", Map.of(), FALLBACK));
+                decisionOf(client.executeAsync("group-1", Map.of(), FALLBACK).join());
+                Call.onWorker(() -> {
+                    throw new IllegalStateException("The JDK's HTTP client must not see this");
+                });
+            });
+            decisionOf(client.execute("group-1", Map.of(), FALLBACK));
+        }
+    }
+
+    @Test
+    void attemptsThatNoWorkerCanStartDoNotStartInsideEachOther() throws Exception {
+        List<String> steps = new ArrayList<>();
+        withoutNewThreads((ThreadPoolExecutor) Call.WORKERS, () -> {
+            for (String name : List.of("a", "b")) {
+                Call.startAttempt(() -> {
+                    Call.startAttempt(() -> steps.add(name + "2"));
+                    Call.startAttempt(() -> steps.add(name + "3"));
+                    steps.add(name + "1");
+                });
+            }
+        });
+        assertEquals(List.of("a1", "a2", "a3", "b1", "b2", "b3"), steps);
+    }
+
+    @Test
+    void aCallUsesItsFallbackAndSendsNothingWhenNoTimerCanStart() throws Exception {
+        try (FakeLexq lexq = FakeLexq.start(decision())) {
+            LexqClient client = lexq.client().breakerThreshold(1).build();
+            withoutNewThreads(Call.TIMERS, () -> {
+                for (ExecuteResult<String> result : List.of(client.execute("group-1", Map.of(), FALLBACK),
+                        client.executeAsync("group-1", Map.of(), FALLBACK).join())) {
+                    LexqException error = errorOf(result);
+                    assertEquals(Reason.CONNECTION, error.reason());
+                    assertEquals("Could not reach LexQ: java.lang.OutOfMemoryError", error.getMessage());
+                    assertEquals(List.of(), error.attempts());
+                }
+            });
+            assertEquals(List.of(), lexq.received);
+            decisionOf(client.execute("group-1", Map.of(), FALLBACK));
+        }
+    }
+
+    @Test
+    void aCallThatMeetsADefectInTheClientThrowsItInsteadOfWaiting() throws Exception {
+        try (FakeLexq lexq = FakeLexq.start(decision())) {
+            AtomicBoolean broken = new AtomicBoolean();
+            LexqClient client = lexq.client().breaker(false).nanoClock(() -> {
+                if (broken.get()) {
+                    throw new IllegalStateException("no clock");
+                }
+                return System.nanoTime();
+            }).build();
+            broken.set(true);
+            assertEquals("no clock", assertThrows(IllegalStateException.class,
+                    () -> client.execute("group-1", Map.of(), FALLBACK)).getMessage());
+            CompletableFuture<ExecuteResult<String>> result = client.executeAsync("group-1", Map.of(), FALLBACK);
+            ExecutionException thrown = assertThrows(ExecutionException.class, () -> result.get(10, TimeUnit.SECONDS));
+            assertEquals("no clock", assertInstanceOf(IllegalStateException.class, thrown.getCause()).getMessage());
+            assertEquals(List.of(), lexq.received);
+        }
+    }
+
+    @Test
+    void aFutureThatCannotBeFailedForLackOfMemoryIsFailedLater() {
+        AtomicInteger tries = new AtomicInteger();
+        CompletableFuture<Object> result = new CompletableFuture<>() {
+            @Override
+            public boolean completeExceptionally(Throwable thrown) {
+                if (tries.incrementAndGet() < 3) {
+                    throw new OutOfMemoryError("Java heap space");
+                }
+                return super.completeExceptionally(thrown);
+            }
+        };
+        LexqClient.fail(result, new IllegalStateException("the fallback failed"));
+        assertTrue(result.isCompletedExceptionally());
+        assertEquals(3, tries.get());
+    }
+
+    /** Makes the calls while the pool cannot start a thread, as when the process has all it may have. */
+    private static void withoutNewThreads(ThreadPoolExecutor pool, Runnable calls) throws Exception {
+        ThreadFactory threads = pool.getThreadFactory();
+        long idle = pool.getKeepAliveTime(TimeUnit.NANOSECONDS);
+        pool.setKeepAliveTime(1, TimeUnit.MILLISECONDS);
+        try {
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (pool.getPoolSize() > 0) {
+                assertTrue(System.nanoTime() < until, "a thread of the pool did not end");
+                // Calls of other tests may have left timers, and the pool keeps a thread until the last one is due.
+                pool.getQueue().clear();
+                Thread.sleep(1);
+            }
+            pool.setThreadFactory(task -> {
+                throw new OutOfMemoryError("unable to create native thread");
+            });
+            calls.run();
+        } catch (OutOfMemoryError thrown) {
+            // JUnit stops the whole run when a test throws this error.
+            throw new AssertionError("a call threw the error instead of handling it");
+        } finally {
+            pool.setThreadFactory(threads);
+            pool.setKeepAliveTime(idle, TimeUnit.NANOSECONDS);
         }
     }
 
@@ -251,6 +368,13 @@ class FallbackTest {
             assertNotEquals(Thread.currentThread(), ranOn.get());
             assertTrue(ranOn.get().getName().startsWith("lexq-sdk-worker-"), ranOn.get().getName());
             assertTrue(ranOn.get().isDaemon());
+            // This call ends on the caller's thread, because its deadline is over before it can send anything.
+            ExecuteRequest late = ExecuteRequest.builder(Map.of()).deadline(Duration.ofNanos(1)).build();
+            lexq.client().build().executeAsync("group-1", late, error -> {
+                ranOn.set(Thread.currentThread());
+                return "fallback";
+            }).get(5, TimeUnit.SECONDS);
+            assertTrue(ranOn.get().getName().startsWith("lexq-sdk-worker-"), ranOn.get().getName());
         }
     }
 

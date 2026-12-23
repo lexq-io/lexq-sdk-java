@@ -50,7 +50,7 @@ final class Contract {
     static final int MAX_RESPONSE_BYTES = 16777216;
 
     /** How many levels of objects and lists the client reads in a response body, counting its outermost braces. */
-    static final int MAX_RESPONSE_NESTING_DEPTH = 512;
+    static final int MAX_RESPONSE_NESTING_DEPTH = 64;
 
     /** The longest number the client reads in a response body, in characters, its sign, decimal point, and exponent included. */
     static final int MAX_RESPONSE_NUMBER_LENGTH = 10000;

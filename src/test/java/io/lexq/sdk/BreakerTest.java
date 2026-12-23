@@ -197,9 +197,9 @@ class BreakerTest {
 
     @Test
     void aCallWhoseDeadlineRunsOutBeforeItsFirstAttemptLeavesTheCountAndTheTrialToTheNextCall() throws Exception {
-        HttpClient http = HttpClient.newHttpClient();
+        Connections connections = new Connections(HttpClient::newHttpClient, now::get, Runnable::run, Runnable::run);
         Breaker breaker = new Breaker(1, 1, now::get);
-        LexqException early = endedBeforeItsFirstAttempt(http, breaker, breaker.admit());
+        LexqException early = endedBeforeItsFirstAttempt(connections, breaker, breaker.admit());
         assertEquals(Reason.DEADLINE, early.reason());
         assertEquals(List.of(), early.attempts());
         // With a threshold of 1, a counted call would have opened the breaker.
@@ -208,7 +208,7 @@ class BreakerTest {
         now.addAndGet(1);
         Breaker.Permit trial = breaker.admit();
         assertEquals(Breaker.Permit.TRIAL, trial);
-        endedBeforeItsFirstAttempt(http, breaker, trial);
+        endedBeforeItsFirstAttempt(connections, breaker, trial);
         // The breaker did not open again, so the next call is the trial.
         assertEquals(Breaker.Permit.TRIAL, breaker.admit());
     }
@@ -218,10 +218,10 @@ class BreakerTest {
      * not always do that: when the clock has not moved since the call began, the first attempt still
      * gets that nanosecond.
      */
-    private static LexqException endedBeforeItsFirstAttempt(HttpClient http, Breaker breaker, Breaker.Permit permit)
-            throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:1/")).build();
-        Call call = new Call(http, request, "key-1", Duration.ZERO, 0, 1, true, breaker, permit);
+    private static LexqException endedBeforeItsFirstAttempt(Connections connections, Breaker breaker,
+            Breaker.Permit permit) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:1/"));
+        Call call = new Call(connections, request, new byte[0], "key-1", Duration.ZERO, 0, 1, true, breaker, permit);
         call.start();
         return (LexqException) call.ending.get(5, TimeUnit.SECONDS);
     }

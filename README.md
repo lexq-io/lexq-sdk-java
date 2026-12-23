@@ -36,14 +36,14 @@ With Maven:
 <dependency>
   <groupId>io.lexq</groupId>
   <artifactId>lexq-sdk</artifactId>
-  <version>0.2.0</version>
+  <version>0.2.1</version>
 </dependency>
 ```
 
 With Gradle:
 
 ```kotlin
-implementation("io.lexq:lexq-sdk:0.2.0")
+implementation("io.lexq:lexq-sdk:0.2.1")
 ```
 
 The library has no runtime dependencies.
@@ -74,6 +74,7 @@ BigDecimal amount = new BigDecimal("150000");
 ExecuteRequest request = ExecuteRequest.builder(Map.of("paymentAmount", amount, "customerTier", "VIP"))
         // A/B routing reads trafficKey from the contexts. In the facts it is ignored.
         // Make it a surrogate key or a keyed hash, never an email address or a phone number.
+        // Send it as a string: as JSON numbers, 109 and 109.0 can get different versions.
         .contexts(Map.of("trafficKey", customerKey))
         .idempotencyKey("checkout-" + orderId)
         .build();
@@ -152,14 +153,13 @@ does not cancel the call. A canceled call does not report its idempotency key, s
 your own with `ExecuteRequest.Builder.idempotencyKey` when you may cancel a call but still
 want its decision.
 
-A call that makes an attempt counts toward the circuit breaker when its deadline runs out,
-or its last attempt times out, cannot connect, loses its connection, gets a reply the
-JDK's HTTP client rejects, or gets a 5xx that does not carry `P-003`. `P-003` means an
-action of one of your rules failed, not that LexQ is down. By default, after 5 counted
-calls in a row, calls go straight to the fallback for 10 seconds, and then one trial call
-goes through while the others still get the fallback. If the trial counts, the breaker
-opens again. If the trial ends with an answer that does not count, the breaker closes. If
-the trial makes no attempt or is canceled, the next call is the trial.
+A call that makes an attempt counts toward the circuit breaker when it ends with the
+reason `DEADLINE`, `TIMEOUT`, or `CONNECTION`, or with a 5xx that does not carry `P-003`.
+`P-003` means an action of one of your rules failed, not that LexQ is down. By default,
+after 5 counted calls in a row, calls go straight to the fallback for 10 seconds, and then
+one trial call goes through while the others still get the fallback. If the trial counts,
+the breaker opens again. If the trial ends with an answer that does not count, the breaker
+closes. If the trial makes no attempt or is canceled, the next call is the trial.
 
 The fallback receives a `LexqException`. `reason()` says why the call ended without
 LexQ's decision, and `status()` and `errorCode()` hold the HTTP status and `errorCode` of

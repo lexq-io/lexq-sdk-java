@@ -89,8 +89,10 @@ public final class ExecuteRequest {
          * facts. Put the A/B routing key here as {@code trafficKey}: LexQ reads
          * {@code contexts.trafficKey}, and a {@code trafficKey} in the facts is ignored, so the test
          * version receives no traffic. Make it a surrogate key or a keyed hash, never an email address
-         * or a phone number, and keep other personal data out of the contexts too. Values the rules
-         * read belong in the facts. Without contexts, the request leaves them out.
+         * or a phone number, and keep other personal data out of the contexts too. Send
+         * {@code trafficKey} as a string: LexQ routes a JSON number by the way it is written, so
+         * {@code 109} and {@code 109.0} can get different versions. Values the rules read belong in
+         * the facts. Without contexts, the request leaves them out.
          *
          * @throws NullPointerException when {@code contexts} is {@code null}
          */

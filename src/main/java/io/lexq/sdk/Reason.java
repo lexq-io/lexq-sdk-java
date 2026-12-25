@@ -21,7 +21,10 @@ public enum Reason {
      * The last attempt could not connect, the connection broke, or the JDK's HTTP client rejected the
      * reply. The message names the class of the exception that ended the attempt, such as
      * {@code java.net.ConnectException}, and the error has no cause: that exception's message can
-     * quote a reply that is not valid HTTP.
+     * quote a reply that is not valid HTTP. It is also the reason when so many calls wait for LexQ that the
+     * attempt gets no place on a connection, and then the message names {@code java.io.IOException}, or when
+     * the JVM cannot start a thread that the attempt needs, and then it names
+     * {@code java.lang.OutOfMemoryError}.
      */
     CONNECTION,
     /**

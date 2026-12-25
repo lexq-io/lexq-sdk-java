@@ -11,18 +11,24 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
 
 /**
- * Reads a response body of at most {@link Contract#MAX_RESPONSE_BYTES} bytes, for every status. The
+ * Reads one response body of at most {@link Contract#MAX_RESPONSE_BYTES} bytes, for every status. The
  * body is {@code null} when the response is larger. A body whose {@code Content-Length} is larger is
  * not read at all. The limit bounds the bytes read, not the memory the values take once
  * {@link JsonReader} builds them.
  */
 final class BoundedBody implements BodyHandler<byte[]> {
-    static final BoundedBody HANDLER = new BoundedBody(Contract.MAX_RESPONSE_BYTES);
+    /** The rest of a body that is too large, or {@code null}. */
+    private volatile Flow.Subscription rest;
 
-    private final long maxBytes;
-
-    private BoundedBody(long maxBytes) {
-        this.maxBytes = maxBytes;
+    /**
+     * Ends a body that is too large. It is called once the response has arrived, because over HTTP/2
+     * the JDK's client fails a response that is canceled before then, and its status would be lost.
+     */
+    void stop() {
+        Flow.Subscription unread = rest;
+        if (unread != null) {
+            unread.cancel();
+        }
     }
 
     @Override
@@ -33,20 +39,18 @@ final class BoundedBody implements BodyHandler<byte[]> {
         } catch (NumberFormatException e) {
             declared = -1;
         }
-        return new Reader(maxBytes, declared > maxBytes);
+        return new Reader(declared > Contract.MAX_RESPONSE_BYTES);
     }
 
-    private static final class Reader implements BodySubscriber<byte[]> {
+    private final class Reader implements BodySubscriber<byte[]> {
         private final CompletableFuture<byte[]> body = new CompletableFuture<>();
         // The HTTP client no longer uses a buffer once it passes it on, so the reader keeps them.
         private final List<ByteBuffer> buffers = new ArrayList<>();
-        private final long maxBytes;
         private final boolean declaredTooLarge;
         private Flow.Subscription subscription;
         private long size;
 
-        Reader(long maxBytes, boolean declaredTooLarge) {
-            this.maxBytes = maxBytes;
+        Reader(boolean declaredTooLarge) {
             this.declaredTooLarge = declaredTooLarge;
         }
 
@@ -54,8 +58,7 @@ final class BoundedBody implements BodyHandler<byte[]> {
         public void onSubscribe(Flow.Subscription subscription) {
             this.subscription = subscription;
             if (declaredTooLarge) {
-                subscription.cancel();
-                body.complete(null);
+                refuse();
             } else {
                 subscription.request(Long.MAX_VALUE);
             }
@@ -69,13 +72,17 @@ final class BoundedBody implements BodyHandler<byte[]> {
             for (ByteBuffer item : items) {
                 size += item.remaining();
             }
-            if (size > maxBytes) {
+            if (size > Contract.MAX_RESPONSE_BYTES) {
                 buffers.clear();
-                subscription.cancel();
-                body.complete(null);
+                refuse();
                 return;
             }
             buffers.addAll(items);
+        }
+
+        private void refuse() {
+            rest = subscription;
+            body.complete(null);
         }
 
         @Override
